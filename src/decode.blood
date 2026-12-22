@@ -30,6 +30,7 @@ fn operation(code: u8) -> str {
         16 => "call", 26 => "drop", 27 => "select",
         32 => "local.get", 33 => "local.set", 34 => "local.tee",
         35 => "global.get", 36 => "global.set",
+        63 => "memory.size", 64 => "memory.grow",
         65 => "i32.const", 66 => "i64.const",
         167 => "i32.wrap_i64", 172 => "i64.extend_i32_s", 173 => "i64.extend_i32_u",
         192 => "i32.extend8_s", 193 => "i32.extend16_s",
@@ -52,6 +53,9 @@ fn decode(mut r: Reader) -> Op fails { Issue } {
         op.arg = natural(mut r)?
     }
     else if indexed(code) { op.arg = natural(mut r)? }
+    else if code == 63 || code == 64 {
+        if byte(mut r)? != 0 { fail Issue { at: r.pos - 1, why: "invalid memory index" } }
+    }
     else if code == 65 { op.arg = signed_bits(mut r, 32)? }
     else if code == 66 { op.arg = signed_bits(mut r, 64)? }
     op

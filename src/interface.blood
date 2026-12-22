@@ -19,6 +19,7 @@ struct Image {
     foreign: Vec<u64> = []
     other: Vec<Section> = []
     globals: Vec<Global> = []
+    memory: Linear = Linear {}
 }
 
 fn type_index(mut r: Reader, size: u64) -> u64 fails { Issue } {

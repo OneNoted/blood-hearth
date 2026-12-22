@@ -1,0 +1,40 @@
+namespace hearth
+
+fn memory_module(low: u8, high: u8, ops: Vec<u8>) -> Vec<u8> {
+    let source = expression(ops)
+    let out = source[0..19]
+    for b in [5u8,4,1,1,low,high] { out.push(b) }
+    for i in 19u64..source.len() { out.push(source[i]) }
+    out
+}
+
+test "active segments overlap in declaration order" {
+    let m = prepare(load(module_bytes([
+        5,3,1,0,1,7,5,1,1,109,2,0,
+        12,1,2,11,16,2,0,65,5,11,3,1,2,3,2,0,65,6,11,1,99
+    ]))?)?
+    assert m.image.memory.seed.len() == 65536
+    assert m.image.memory.seed[4] == 0
+    assert m.image.memory.seed[5] == 1
+    assert m.image.memory.seed[6] == 99
+    assert m.image.memory.seed[7] == 3
+}
+
+test "growth returns previous size, zeroes the tail and respects the maximum" {
+    let p = prepare(load(memory_module(1,2,[65,1,64,0]))?)?
+    let vm = run_export(p,"a",[],20)?
+    assert vm.stack[0] == 1 && vm.memory.len() == 131072
+    assert vm.memory[131071] == 0 && p.image.memory.seed.len() == 65536
+    assert evaluate(memory_module(1,1,[65,1,64,0]),[])[0] == mask(32)
+    assert evaluate(memory_module(0,0,[65,0,64,0]),[])[0] == 0
+    assert evaluate(memory_module(1,2,[65,1,64,0,26,63,0]),[])[0] == 2
+}
+
+test "missing memories and oversized data cannot silently pass" {
+    assert problem(expression([63,0])).contains("missing memory")
+    assert problem(memory_module(0,2,[63,1])).contains("memory index")
+    assert problem(module_bytes([5,3,1,0,0,11,7,1,0,65,0,11,1,1])).contains("data segment")
+    assert problem(module_bytes([12,1,1])).contains("data count")
+    assert problem(module_bytes([5,4,1,0,129,2])).contains("page budget")
+    assert problem(module_bytes([5,3,1,0,0,7,5,1,1,109,2,1])).contains("memory export")
+}

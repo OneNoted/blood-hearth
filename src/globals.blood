@@ -21,7 +21,13 @@ fn declarations(source: Image) -> Image fails { Issue } {
     let image = source
     for s in source.other {
         let r = s.body
-        if s.id == 6 {
+        if s.id == 5 {
+            image.memory = read_memory(mut r)?
+        } else if s.id == 12 {
+            image.memory.data_count = .Some { value: count(mut r)? }
+        } else if s.id == 11 {
+            read_data(mut r, mut image.memory)?
+        } else if s.id == 6 {
             let n = count(mut r)?
             for i in 0u64..n {
                 let kind = read_kind(mut r)?
@@ -34,6 +40,9 @@ fn declarations(source: Image) -> Image fails { Issue } {
             fail Issue { at: s.at, why: "cannot execute ${s.name} section yet" }
         }
         exhausted(r)?
+    }
+    if image.memory.data_count is .Some { value } {
+        if image.memory.segments.len() != value { fail Issue { at: 0, why: "data count does not match data section" } }
     }
     image.other = []
     image
