@@ -47,3 +47,49 @@ test "unknown opcodes stop at their absolute byte offset" {
     } catch { Issue { at, why } => at }
     assert at == 31
 }
+
+fn code_of(payload: Vec<u8>) -> Vec<Op> fails { Issue } {
+    let image = load(expression(payload))?
+    decode_body(image.functions[0])?
+}
+
+fn decode_error(payload: Vec<u8>) -> str {
+    try {
+        let _ = code_of(payload)?
+        ""
+    } catch { Issue { at, why } => "$at $why" }
+}
+
+test "nested decisions and loops remember jump destinations" {
+    let ops = code_of([2,64,3,64,4,127,65,1,5,65,2,11,13,1,11,11])?
+    assert ops.len() == 11
+    assert ops[0].end == 9
+    assert ops[1].end == 8
+    assert ops[2].other == 4 && ops[2].end == 6
+    assert ops[4].end == 6
+    assert op_text(ops[2]) == "if (result i32)"
+    assert op_text(ops[7]) == "br_if 1"
+}
+
+test "tables include a separate default even with no choices" {
+    let ops = code_of([14,2,0,1,7,14,0,9])?
+    assert ops[0].targets.len() == 2 && ops[0].arg == 7
+    assert op_text(ops[0]) == "br_table 0 1 default=7"
+    assert op_text(ops[1]) == "br_table default=9"
+}
+
+test "block type indices are signed 33-bit nonnegative numbers" {
+    assert op_text(code_of([2,192,0,11])?[0]) == "block (type 64)"
+    assert op_text(code_of([2,255,255,255,255,15,11])?[0]) == "block (type 4294967295)"
+    assert decode_error([2,119,11]).contains("block type")
+    assert decode_error([2,255,255,255,255,127,11]).contains("block type")
+    assert decode_error([2,255,255,255,255,31,11]).contains("sign extension")
+}
+
+test "a decision cannot have two else arms or consume the function end" {
+    assert decode_error([5]).contains("unexpected else")
+    assert decode_error([3,64,5,11]).contains("unexpected else")
+    assert decode_error([4,64,5,5,11]).contains("unexpected else")
+    assert decode_error([4,64]).contains("missing end")
+    assert decode_error([11,1]).contains("trailing bytes")
+}
