@@ -41,7 +41,7 @@ fn replay(program: Program, rows: Vec<Request>, budget: u64) -> Report fails { I
         calls += 1
     }
     if calls == 0 { fail Issue { at: 0, why: "transcript contains no calls" } }
-    Report { calls: calls, imports: rows.len() - 2 * calls, steps: vm.steps }
+    Report { calls: calls, imports: vm.tape.imports, steps: vm.steps }
 }
 
 fn replay_text(report: Report) -> str {

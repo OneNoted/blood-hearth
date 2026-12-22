@@ -34,7 +34,7 @@ fn exchange(port: Port, sig: Signature, event: Request, stack: Vec<u64>, row: u6
     reply
 }
 
-struct Tape { rows: Vec<Request> = [], next: u64 = 0 }
+struct Tape { rows: Vec<Request> = [], next: u64 = 0, imports: u64 = 0 }
 
 fn host_call(image: Image, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     let pos = vm.tape.next
@@ -45,7 +45,9 @@ fn host_call(image: Image, mut vm: Machine, index: u64, at: u64) fails { Issue }
     }
     let sig = signature(image, index)
     let reply = exchange(port, sig, vm.tape.rows[pos], vm.stack, pos + 1, at)?
+    let next = handoff(mut vm, pos + 1, at)?
     vm.stack.truncate(vm.stack.len() - sig.params.len())
     for value in reply { vm.stack.push(value) }
-    vm.tape.next += 1
+    vm.tape.next = next
+    vm.tape.imports += 1
 }

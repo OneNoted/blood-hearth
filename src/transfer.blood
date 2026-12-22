@@ -1,0 +1,52 @@
+namespace hearth
+
+struct Patch { offset: u64, bytes: Vec<u8> }
+
+fn hex_digit(c: u8, row: u64, at: u64) -> u8 fails { Issue } {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'A' && c <= 'F' { return 10u8 + (c - 'A') }
+    if c >= 'a' && c <= 'f' { return 10u8 + (c - 'a') }
+    fail Issue { at: at, why: "row $row: expected hexadecimal digits" }
+}
+
+fn handoff(mut vm: Machine, first: u64, at: u64) -> u64 fails { Issue } {
+    let pos = first
+    let size = 0u64
+    let writes: Vec<Patch> = []
+    while pos < vm.tape.rows.len() {
+        let event = vm.tape.rows[pos]
+        let check = event.name == "expect-bytes"
+        if !check && event.name != "write-bytes" { break }
+        let row = pos + 1
+        if check && writes.len() > 0 {
+            fail Issue { at: at, why: "row $row: check memory before writing it" }
+        }
+        let args = event.args
+        if args.len() != 2 || args[1].len() == 0 || args[1].len() % 2 != 0 {
+            fail Issue { at: at, why: "row $row: expected offset and hexadecimal pairs" }
+        }
+        let offset = replay_value(args[0], Kind.I32, row, at)?
+        let text = args[1]
+        let n = text.len() / 2
+        size += n
+        if size > 65536 { fail Issue { at: at, why: "row $row: transfer exceeds 64 KiB" } }
+        if offset + n > vm.memory.len() {
+            fail Issue { at: at, why: "row $row: transfer exceeds guest memory" }
+        }
+        let bytes: Vec<u8> = []
+        for i in 0u64..n {
+            let high = hex_digit(text.byte(2*i), row, at)?
+            let low = hex_digit(text.byte(2*i+1), row, at)?
+            let value = high * 16u8 + low
+            if check {
+                if vm.memory[offset+i] != value {
+                    fail Issue { at: at, why: "row $row: byte mismatch at address ${offset+i}" }
+                }
+            } else { bytes.push(value) }
+        }
+        if !check { writes.push(Patch { offset: offset, bytes: bytes }) }
+        pos += 1
+    }
+    for change in writes { write_bytes(mut vm.memory, change.offset, change.bytes) }
+    pos
+}
