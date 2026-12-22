@@ -12,6 +12,8 @@ struct Image {
     types: Vec<Signature> = []
     functions: Vec<Routine> = []
     exports: Vec<Export> = []
+    ports: Vec<Port> = []
+    foreign: Vec<u64> = []
 }
 
 fn type_index(mut r: Reader, size: u64) -> u64 fails { Issue } {
@@ -65,12 +67,12 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
             let n = count(mut r)?
             for i in 0u64..n { image.types.push(read_signature(mut r)?) }
         } else if s.id == 2 {
-            if count(mut r)? > 0 { fail Issue { at: s.at, why: "imports are unsupported" } }
+            read_imports(mut r, mut image)?
         } else if s.id == 3 {
             let n = count(mut r)?
             for i in 0u64..n { declarations.push(type_index(mut r, image.types.len())?) }
         } else if s.id == 7 {
-            image.exports = read_exports(mut r, declarations.len())?
+            image.exports = read_exports(mut r, image.foreign.len() + declarations.len())?
         } else if s.id == 10 {
             let n = count(mut r)?
             if n != declarations.len() { fail Issue { at: s.at, why: "function and code counts differ" } }
@@ -84,15 +86,30 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
     image
 }
 
+fn external_kind(kind: u8) -> str {
+    let labels = ["func","table","memory","global"]
+    labels[kind]
+}
+
+fn function_count(image: Image) -> u64 { image.foreign.len() + image.functions.len() }
+
+fn signature(image: Image, index: u64) -> Signature {
+    if index < image.foreign.len() { return image.types[image.foreign[index]] }
+    image.types[image.functions[index - image.foreign.len()].type_index]
+}
+
 fn interface_text(image: Image) -> str {
     let out = ""
-    let labels = ["func","table","memory","global"]
     for entry in image.exports {
         if out.len() > 0 { out.push("\n") }
-        out.push("${labels[entry.kind]} ${entry.index} ${std.json.encode(entry.name)}")
+        out.push("${external_kind(entry.kind)} ${entry.index} ${std.json.encode(entry.name)}")
         if entry.kind == 0 {
-            let f = image.functions[entry.index]
-            out.push(" ${signature_text(image.types[f.type_index])} @${f.body.pos}")
+            let sig = signature_text(signature(image, entry.index))
+            if entry.index < image.foreign.len() { out.push(" $sig imported") }
+            else {
+                let f = image.functions[entry.index - image.foreign.len()]
+                out.push(" $sig @${f.body.pos}")
+            }
         }
     }
     out
