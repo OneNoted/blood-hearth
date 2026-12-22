@@ -1,0 +1,40 @@
+namespace hearth
+
+fn global_counter() -> Vec<u8> {
+    module_bytes([
+        1,5,1,96,0,1,127,3,2,1,0,
+        6,6,1,127,1,65,41,11,7,9,2,1,97,0,0,1,103,3,0,
+        10,13,1,11,0,35,0,65,1,106,36,0,35,0,11
+    ])
+}
+
+test "incrementing a mutable global starts fresh on every call" {
+    let program = prepare(load(global_counter())?)?
+    let first = run_export(program, "a", [], 10)?
+    let second = run_export(program, "a", [], 10)?
+    assert first.stack[0] == 42 && first.globals[0] == 42
+    assert second.stack[0] == 42
+    assert problem(expression([35,0])).contains("invalid global 0")
+}
+
+test "immutable globals and missing exports are diagnosed before launch" {
+    let source = global_counter()
+    source[23] = 0
+    assert problem(source).contains("immutable global")
+    source[23] = 2
+    assert problem(source).contains("mutability")
+    source[23] = 1
+    source[37] = 1
+    assert problem(source).contains("global export")
+}
+
+test "global expressions must be constants of the right width" {
+    let source = global_counter()
+    source[24] = 66
+    assert problem(source).contains("initializer")
+    source[24] = 65
+    source[26] = 1
+    assert problem(source).contains("initializer")
+    let program = prepare(load(module_bytes([6,6,1,126,0,66,127,11]))?)?
+    assert program.image.globals[0].bits == mask(64)
+}

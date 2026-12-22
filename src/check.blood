@@ -36,6 +36,14 @@ fn validate_op(image: Image, locals: Vec<Kind>, results: Vec<Kind>, mut state: T
         let kind = locals[op.arg]
         if code != 32 { let _ = expect_kind(mut state, op, kind)? }
         if code != 33 { state.stack.push(kind) }
+    } else if code == 35 || code == 36 {
+        if op.arg >= image.globals.len() { fail check_error(op, "invalid global ${op.arg}") }
+        let g = image.globals[op.arg]
+        if code == 35 { state.stack.push(g.kind) }
+        else {
+            if !g.writable { fail check_error(op, "cannot set immutable global") }
+            let _ = expect_kind(mut state, op, g.kind)?
+        }
     } else if code == 65 || code == 66 {
         if code == 65 { state.stack.push(Kind.I32) } else { state.stack.push(Kind.I64) }
     } else {
@@ -49,14 +57,15 @@ fn require_integer(k: Kind, at: u64) fails { Issue } {
     if k != Kind.I32 && k != Kind.I64 { fail Issue { at: at, why: "unsupported execution type ${kind_name(k)}" } }
 }
 
-fn prepare(image: Image) -> Program fails { Issue } {
-    if image.other.len() > 0 {
-        let section = image.other[0]
-        fail Issue { at: section.at, why: "cannot execute ${section.name} section yet" }
-    }
+fn prepare(source: Image) -> Program fails { Issue } {
+    let image = declarations(source)?
     if image.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
     for entry in image.exports {
-        if entry.kind != 0 { fail Issue { at: 0, why: "only function exports are supported" } }
+        if entry.kind == 3 {
+            if entry.index >= image.globals.len() { fail Issue { at: 0, why: "invalid global export" } }
+            continue
+        }
+        if entry.kind != 0 { fail Issue { at: 0, why: "expected function exports or globals" } }
     }
     let program = Program { image: image }
     for f in image.functions {
