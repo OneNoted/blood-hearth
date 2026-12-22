@@ -1,0 +1,27 @@
+namespace hearth
+
+test "profile data links raw offsets and count coverage including cold instructions" {
+    let code = nesting_program()?
+    let rows = requests("[[\"call\",\"a\"],[\"return\",\"42\"]]")?
+    let data = profile_data(code, profile_replay(code, rows, 8)?)?
+    assert data.schema == 1 && data.summary.steps == 8
+    assert data.visited == 6 && data.instructions == 7
+    assert data.depth == 2 && data.edges.len() == 2
+    assert data.functions[0].name == "#0" && data.functions[1].name == "a"
+    assert data.functions[0].signature == "() -> (i32)"
+    assert data.functions[0].code[0].hits == 2
+    assert data.functions[0].code[2].hits == 0
+    assert data.functions[1].code[0].at == data.edges[0].at
+    assert data.functions[1].code[0].op == "call 0"
+}
+
+test "import rows have labels but no guest disassembly or device data" {
+    let code = link_replay(load(sensor_module())?)?
+    let data = profile_data(code, profile_replay(code, sensor_session(), 5)?)?
+    assert data.functions[0].imported && data.functions[0].name == "m.f"
+    assert data.functions[0].calls == 2 && data.functions[0].code.len() == 0
+    assert data.spans[0].imports == 1
+    let text = std.json.encode(data)
+    assert !text.contains("0xfffffffc")
+    assert !text.contains("by_site")
+}

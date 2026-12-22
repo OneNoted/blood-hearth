@@ -1,0 +1,58 @@
+namespace hearth
+
+struct InstructionReport { at: u64, op: str, hits: u64 }
+
+struct FunctionReport {
+    index: u64
+    name: str
+    signature: str
+    imported: bool
+    calls: u64
+    own: u64
+    total: u64
+    code: Vec<InstructionReport> = []
+}
+
+struct ProfileReport {
+    schema: u64 = 1
+    summary: Report
+    depth: u64
+    instructions: u64
+    visited: u64 = 0
+    functions: Vec<FunctionReport> = []
+    edges: Vec<CallEdge>
+    spans: Vec<Interval>
+}
+
+fn profile_data(program: Program, profile: Profile) -> ProfileReport fails { Issue } {
+    let labels = function_labels(program.image)
+    let meter = profile.meter
+    if meter.functions.len() != labels.len() {
+        fail Issue { at: 0, why: "function profile does not match the module" }
+    }
+    let report = ProfileReport {
+        summary: profile.report, depth: meter.max_depth, instructions: program.instructions,
+        edges: meter.edges, spans: meter.spans
+    }
+    for i in 0u64..labels.len() {
+        let tally = meter.functions[i]
+        let view = FunctionReport {
+            index: i, name: labels[i], signature: signature_text(signature(program.image, i)),
+            imported: i < program.image.foreign.len(), calls: tally.calls, own: tally.own, total: tally.total
+        }
+        if !view.imported {
+            let body = procedure_at(program, i)
+            if body.ops.len() != tally.visits.len() {
+                fail Issue { at: 0, why: "instruction profile does not match function $i" }
+            }
+            for pc in 0u64..body.ops.len() {
+                let hits = tally.visits[pc]
+                if hits > 0 { report.visited += 1 }
+                let op = body.ops[pc]
+                view.code.push(InstructionReport { at: op.at, op: op_text(op), hits: hits })
+            }
+        }
+        report.functions.push(view)
+    }
+    report
+}

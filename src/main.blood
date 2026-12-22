@@ -1,15 +1,20 @@
 namespace hearth
 
 fn usage() -> str {
-    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file\n  session FILE JSON  call exports on one shared instance\n  replay FILE JSON  verify imports and returns on one instance"
+    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file\n  session FILE JSON  call exports on one shared instance\n  replay FILE JSON  verify imports and returns on one instance\n  profile FILE JSON  show instruction counts for a verified replay"
 }
 
 fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0 }
-    if args.len() == 3 && args[0] == "replay" {
+    if args.len() == 3 && (args[0] == "replay" || args[0] == "profile") {
         let rows = requests(std.sys.Fs.read_text(args[2])?)?
         let program = link_replay(load(std.sys.Fs.read(args[1])?)?)?
-        std.sys.Stdio.println(replay_text(replay(program, rows, 4000000)?))
+        if args[0] == "profile" {
+            let profile = profile_replay(program, rows, 4000000)?
+            std.sys.Stdio.println(std.json.encode(profile_data(program, profile)?))
+        } else {
+            std.sys.Stdio.println(replay_text(replay(program, rows, 4000000)?))
+        }
         return 0
     }
     if args.len() == 3 && (args[0] == "cases" || args[0] == "session") {
