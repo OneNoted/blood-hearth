@@ -24,3 +24,36 @@ fn read_tables(mut r: Reader) -> Vec<Table> fails { Issue } {
     }
     tables
 }
+
+fn read_elements(mut r: Reader, mut image: Image) fails { Issue } {
+    let n = count(mut r)?
+    let available = 262144u64
+    for i in 0u64..n {
+        let at = r.pos
+        let mode = natural(mut r)?
+        if mode > 3 { fail Issue { at: at, why: "unsupported element segment mode" } }
+        let table = if mode == 2 { natural(mut r)? } else { 0u64 }
+        let active = mode == 0 || mode == 2
+        let offset = 0u64
+        if active {
+            if table >= image.tables.len() { fail Issue { at: at, why: "invalid element table" } }
+            offset = initial_bits(mut r, Kind.I32)?
+        }
+        if mode != 0 && byte(mut r)? != 0 { fail Issue { at: at, why: "invalid element kind" } }
+        let size = count(mut r)?
+        if size > available { fail Issue { at: at, why: "too many element entries" } }
+        available -= size
+        if active && offset + size > image.tables[table].slots.len() {
+            fail Issue { at: at, why: "element segment does not fit" }
+        }
+        let retained: Vec<Option<u64>> = []
+        for j in 0u64..size {
+            let index = natural(mut r)?
+            if index >= function_count(image) { fail Issue { at: r.pos, why: "invalid element function" } }
+            let slot: Option<u64> = .Some { value: index }
+            if active { image.tables[table].slots[offset + j] = slot }
+            if mode == 1 { retained.push(slot) }
+        }
+        image.elements.push(retained)
+    }
+}
