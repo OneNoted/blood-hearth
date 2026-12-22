@@ -33,7 +33,13 @@ fn exported(program: Program, name: str) -> u64 fails { Issue } {
 
 fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
-    if vm.meter.functions.len() > 0 { vm.meter.functions[index].calls += 1 }
+    if vm.meter.functions.len() > 0 {
+        if vm.frames.len() > 0 {
+            let from = vm.frames[vm.frames.len() - 1].index
+            record_call(mut vm.meter, from, index, at)?
+        }
+        vm.meter.functions[index].calls += 1
+    }
     if index < program.image.foreign.len() {
         host_call(program.image, mut vm, index, at)?
         return

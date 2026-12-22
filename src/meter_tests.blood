@@ -64,3 +64,36 @@ test "do not return a profile for an invalid recording" {
     } catch { Issue { why, .. } => why.contains("row 3: result") }
     assert failed
 }
+
+test "the same target reached from different instructions has two edges" {
+    let code = nesting_program()?
+    let vm = launch_metered(code, [])?
+    for i in 0u64..3 {
+        begin_export(code, mut vm, "a", [])?
+        resume(code, mut vm, 30)?
+    }
+    let links = vm.meter.edges
+    assert links.len() == 2
+    assert links[0].caller == 1 && links[0].callee == 0
+    assert links[0].at == code.code[1].ops[0].at
+    assert links[1].at == links[0].at + 2
+    assert links[0].count == 3 && links[1].count == 3
+}
+
+test "an indirect site records the function actually selected" {
+    let code = prepare(load(dispatch_image())?)?
+    let vm = launch_metered(code, [])?
+    begin_export(code, mut vm, "a", [0])?
+    resume(code, mut vm, 30)?
+    assert vm.meter.edges[0].caller == 2 && vm.meter.edges[0].callee == 0
+    assert vm.meter.edges[0].at == code.code[2].ops[2].at
+    record_call(mut vm.meter, 2, 1, code.code[2].ops[2].at)?
+    assert vm.meter.edges.len() == 2 && vm.meter.edges[1].callee == 1
+}
+
+test "an external call directly to an import has no guest caller" {
+    let code = link_replay(load(sensor_module())?)?
+    let p = profile_replay(code, sensor_session(), 5)?
+    assert p.meter.edges.len() == 1
+    assert p.meter.edges[0].callee == 0 && p.meter.edges[0].count == 1
+}
