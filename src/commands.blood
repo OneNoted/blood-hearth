@@ -44,7 +44,7 @@ fn result_text(kinds: Vec<Kind>, values: Vec<u64>) -> str {
 
 fn trace_line(program: Program, vm: Machine) -> str {
     let frame = vm.frames[vm.frames.len() - 1]
-    let body = program.code[frame.index]
+    let body = procedure_at(program, frame.index)
     let op = body.ops[frame.pc]
     let out = "${vm.steps}  depth=${vm.frames.len()} func=${frame.index} @${op.at}  ${op_text(op)}  ["
     let pos = frame.base + body.locals.len()

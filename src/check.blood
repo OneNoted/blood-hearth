@@ -66,8 +66,22 @@ fn require_integer(k: Kind, at: u64) fails { Issue } {
 }
 
 fn prepare(source: Image) -> Program fails { Issue } {
+    if source.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
+    link_replay(source)
+}
+
+fn procedure_at(program: Program, index: u64) -> Procedure {
+    program.code[index - program.image.foreign.len()]
+}
+
+fn link_replay(source: Image) -> Program fails { Issue } {
+    for port in source.ports {
+        if port.kind != 0 { fail Issue { at: 0, why: "replay only accepts function imports" } }
+        let sig = signature(source, port.index)
+        for k in sig.params { require_integer(k, 0)? }
+        for k in sig.results { require_integer(k, 0)? }
+    }
     let image = declarations(source)?
-    if image.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
     for entry in image.exports {
         if entry.kind == 1 {
             if entry.index >= image.tables.len() { fail Issue { at: 0, why: "invalid table export" } }

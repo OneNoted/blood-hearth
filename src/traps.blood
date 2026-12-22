@@ -19,7 +19,8 @@ fn trapped(program: Program, vm: Machine) -> str {
         if entry.kind != 0 || entry.name != "__blood_last_trap_ptr" { continue }
         let sig = signature(program.image, entry.index)
         if sig.params.len() != 0 || sig.results.len() != 1 || sig.results[0] != Kind.I32 { return fallback }
-        let ops = program.code[entry.index].ops
+        if entry.index < program.image.foreign.len() { return fallback }
+        let ops = procedure_at(program, entry.index).ops
         if ops.len() != 2 || ops[0].code != 35 || ops[1].code != 11 { return fallback }
         let text = trap_text(vm.memory, vm.globals[ops[0].arg])
         if text.len() != 0 { return "$fallback: ${std.json.encode(text)}" }

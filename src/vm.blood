@@ -30,7 +30,8 @@ fn exported(program: Program, name: str) -> u64 fails { Issue } {
 
 fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
-    let body = program.code[index]
+    if index < program.image.foreign.len() { fail Issue { at: at, why: "unbound function import" } }
+    let body = procedure_at(program, index)
     let sig = signature(program.image, index)
     let base = vm.stack.len() - sig.params.len()
     let slots = base + body.locals.len()
@@ -81,7 +82,7 @@ fn leave(program: Program, mut vm: Machine, frame: Frame) {
 fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     let top = vm.frames.len() - 1
     let frame = vm.frames[top]
-    let op = program.code[frame.index].ops[frame.pc]
+    let op = procedure_at(program, frame.index).ops[frame.pc]
     if vm.steps >= budget { fail Issue { at: op.at, why: "instruction limit exceeded" } }
     vm.steps += 1
     vm.frames[top].pc += 1
