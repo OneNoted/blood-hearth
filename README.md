@@ -1,14 +1,46 @@
 # Hearth
 
-A WebAssembly workbench in Blood. Read a binary, follow its functions and run an export against a reference result.
+A WebAssembly workbench written in Blood. Open a binary, find the instructions that produced an exported value and read their exact file offsets.
 
-## Build
+## First look
 
-Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
+Install [mise](https://mise.jdx.dev/), review [mise.toml](mise.toml) and run these commands. Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once. The sample binaries are included alongside their [source](examples/scale.wat).
 
 ```sh
 mise trust
 mise install
 mise run test
-mise run run -- --help
+mise run run -- exports examples/scale.wasm
+mise run run -- disasm examples/scale.wasm
 ```
+
+The first command after the tests reports these exports.
+
+```text
+func 0 "fahrenheit" (i32) -> (i32) @59
+func 1 "distance" (i32, i32) -> (i32) @73
+```
+
+Start at byte 73. The function takes its second argument and calls function 0, then does the same for its first argument. At byte 81 it subtracts the two results. Look at byte 66 to see where each conversion rounds toward zero.
+
+## Trace the binary layout
+
+```sh
+mise run run -- sections examples/scale.wasm
+mise run run -- imports examples/ports.wasm
+mise run run -- exports examples/ports.wasm
+```
+
+The section table separates each section's starting offset from its payload offset and length. Custom sections keep their names. The second fixture needs a read function, memory, a jump table and a mutable clock. Its first export forwards the host's read function. The second has a body in the file.
+
+## Coverage
+
+Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports straight-line integer instructions, direct calls and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator before relying on a module's validity.
+
+Inputs are read into memory. The directory accepts up to 16 MiB and 65,536 sections. Interface vectors are limited to 65,536 elements. A function can declare 65,536 local slots, with a combined module budget of 262,144 local slots and a separate 262,144 signature elements across imported, defined and exported functions.
+
+## Independent checks
+
+With Node.js and Python 3 on the path, run `mise run oracle`. It constructs a module with 352 signed integer constants, including both widths' extremes and padded encodings. It checks every decoded value against the result of calling the matching export in Node, looks up the opcode at each printed byte offset, and checks the import and export directories.
+
+To rebuild the fixtures with [wasm-tools](https://github.com/bytecodealliance/wasm-tools), run `wasm-tools parse examples/scale.wat -o examples/scale.wasm` and repeat for `ports`. See [the binary format](https://www.w3.org/TR/wasm-core-1/#binary-format%E2%91%A0) for the encoding.
