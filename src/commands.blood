@@ -1,0 +1,81 @@
+namespace hearth
+
+fn argument(text: str, kind: Kind) -> u64 fails { Issue } {
+    let bad = Issue { at: 0, why: "expected a ${kind_name(kind)} integer" }
+    if text.len() == 0 { fail bad }
+    let negative = text.byte(0) == '-'
+    let pos = 0u64
+    if negative || text.byte(0) == '+' { pos += 1 }
+    let base = 10u64
+    if pos + 2 <= text.len() && text.byte(pos) == '0' && (text.byte(pos+1) == 'x' || text.byte(pos+1) == 'X') {
+        pos += 2
+        base = 16
+    }
+    if pos == text.len() { fail bad }
+    let width = if kind == Kind.I32 { 32u64 } else { 64u64 }
+    let maximum = if negative { 1u64 << (width-1) } else { mask(width) }
+    let value = 0u64
+    while pos < text.len() {
+        let c = text.byte(pos)
+        pos += 1
+        let digit = 0u64
+        if c >= '0' && c <= '9' { digit = (c - '0').to_u64() }
+        else if c >= 'a' && c <= 'f' { digit = 10 + (c - 'a').to_u64() }
+        else if c >= 'A' && c <= 'F' { digit = 10 + (c - 'A').to_u64() }
+        else { fail bad }
+        if digit >= base { fail bad }
+        if value > (maximum - digit) / base { fail Issue { at: 0, why: "integer outside ${kind_name(kind)} range" } }
+        value = value * base + digit
+    }
+    if negative { return 0u64.wrapping_sub(value) & mask(width) }
+    value
+}
+
+fn result_text(kinds: Vec<Kind>, values: Vec<u64>) -> str {
+    if values.len() == 0 { return "()" }
+    let out = ""
+    for i in 0u64..values.len() {
+        if i > 0 { out.push(" ") }
+        let width = if kinds[i] == Kind.I32 { 32u64 } else { 64u64 }
+        out.push("${signed_number(values[i], width)}")
+    }
+    out
+}
+
+fn trace_line(program: Program, vm: Machine) -> str {
+    let frame = vm.frames[vm.frames.len() - 1]
+    let body = program.code[frame.index]
+    let op = body.ops[frame.pc]
+    let out = "${vm.steps}  depth=${vm.frames.len()} func=${frame.index} @${op.at}  ${op_text(op)}  ["
+    let pos = frame.base + body.locals.len()
+    if vm.stack.len() > pos + 8 {
+        out.push("... ")
+        pos = vm.stack.len() - 8
+    }
+    for i in pos..vm.stack.len() {
+        if i != pos { out.push(" ") }
+        out.push("${vm.stack[i]}")
+    }
+    out.push("]")
+    out
+}
+
+fn arguments(sig: Signature, inputs: Vec<str>) -> Vec<u64> fails { Issue } {
+    if inputs.len() != sig.params.len() {
+        fail Issue { at: 0, why: "expected ${sig.params.len()} arguments, got ${inputs.len()}" }
+    }
+    let args: Vec<u64> = []
+    for i in 0u64..inputs.len() { args.push(argument(inputs[i], sig.params[i])?) }
+    args
+}
+
+fn execute(program: Program, name: str, inputs: Vec<str>, trace: bool) needs { std.sys.Stdio } fails { Issue } {
+    let sig = signature(program.image, exported(program, name)?)
+    let vm = start_export(program, name, arguments(sig, inputs)?)?
+    while vm.frames.len() > 0 {
+        if trace && vm.steps < 2048 { std.sys.Stdio.println(trace_line(program, vm)) }
+        if trace && vm.steps == 2048 { std.sys.Stdio.println("trace truncated after 2048 instructions") }
+        step(program, mut vm, 1000000)?
+    }
+    std.sys.Stdio.println(result_text(sig.results, vm.stack))
+}
