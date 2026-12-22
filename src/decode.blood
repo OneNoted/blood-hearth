@@ -5,6 +5,7 @@ enum BlockType { Empty, Value { kind: Kind }, Named { index: u64 } }
 struct Op {
     at: u64
     code: u8
+    action: u64 = 0
     arg: u64 = 0
     alignment: u64 = 0
     block: BlockType = .Empty
@@ -46,6 +47,7 @@ fn indexed(code: u8) -> bool { code == 12 || code == 13 || code == 16 || (code >
 fn decode(mut r: Reader) -> Op fails { Issue } {
     let at = r.pos
     let code = byte(mut r)?
+    if code == 252 { return decode_bulk(mut r, at)? }
     if operation(code) == "" { fail Issue { at: at, why: "unsupported opcode $code" } }
     let op = Op { at: at, code: code }
     if opener(code) { op.block = read_block(mut r)? }
@@ -60,7 +62,7 @@ fn decode(mut r: Reader) -> Op fails { Issue } {
         op.arg = natural(mut r)?
     }
     else if code == 63 || code == 64 {
-        if byte(mut r)? != 0 { fail Issue { at: r.pos - 1, why: "invalid memory index" } }
+        first_memory(mut r)?
     }
     else if code == 65 { op.arg = signed_bits(mut r, 32)? }
     else if code == 66 { op.arg = signed_bits(mut r, 64)? }
@@ -68,6 +70,11 @@ fn decode(mut r: Reader) -> Op fails { Issue } {
 }
 
 fn op_text(op: Op) -> str {
+    if op.code == 252 {
+        let name = bulk_name(op.action)
+        if op.action == 8 || op.action == 9 { return "$name ${op.arg}" }
+        return name
+    }
     let text = operation(op.code)
     if opener(op.code) {
         match op.block {

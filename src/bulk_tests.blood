@@ -1,0 +1,29 @@
+namespace hearth
+
+test "bulk instructions keep their own offsets and segment indices" {
+    let source = reader([252,8,129,1,0,252,9,129,1,252,10,0,0,252,11,0,11])
+    let init = decode(mut source)?
+    assert init.at == 0 && op_text(init) == "memory.init 129"
+    let drop = decode(mut source)?
+    assert drop.at == 5 && op_text(drop) == "data.drop 129"
+    assert op_text(decode(mut source)?) == "memory.copy"
+    assert op_text(decode(mut source)?) == "memory.fill"
+    assert source.pos == 16 && decode(mut source)?.code == 11
+}
+
+test "disassembly accepts a padded subopcode" {
+    let listing = disassemble(load(expression([252,139,0,0,65,0]))?)?
+    assert listing.contains("31  memory.fill")
+    assert listing.contains("35  i32.const 0")
+}
+
+test "bulk operations reject bad memories, unknown operations and truncated targets" {
+    for invalid in [[252u8,8,1,2],[252u8,10,1,0],[252u8,10,0,1],[252u8,11,1],[252u8,70],[252u8,9,128]] {
+        let r = reader(invalid)
+        let rejected = try {
+            let _ = decode(mut r)?
+            false
+        } catch { Issue { at, why } => at <= invalid.len() }
+        assert rejected
+    }
+}

@@ -1,0 +1,25 @@
+namespace hearth
+
+fn bulk_name(action: u64) -> str {
+    match action {
+        8 => "memory.init",
+        9 => "data.drop",
+        10 => "memory.copy",
+        11 => "memory.fill",
+        _ => "",
+    }
+}
+
+fn first_memory(mut r: Reader) fails { Issue } {
+    if byte(mut r)? != 0 { fail Issue { at: r.pos - 1, why: "invalid memory index" } }
+}
+
+fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
+    let action = natural(mut r)?
+    if bulk_name(action) == "" { fail Issue { at: at, why: "unsupported 0xfc instruction $action" } }
+    let op = Op { code: 252, at: at, action: action }
+    if action == 8 || action == 9 { op.arg = natural(mut r)? }
+    if action != 9 { first_memory(mut r)? }
+    if action == 10 { first_memory(mut r)? }
+    op
+}
