@@ -50,3 +50,9 @@ test "bad invocations and empty call lists cannot pass silently" {
     rows[0].args = ["y"]
     assert replay_problem(rows, 10).contains("arguments")
 }
+
+test "the CLI describes replay and prints a concise verification summary" {
+    assert usage().contains("replay FILE JSON")
+    let report = replay(link_replay(load(sensor_module())?)?, sensor_session(), 5)?
+    assert replay_text(report) == "verified 2 calls, 2 imports, 5 instructions"
+}
