@@ -4,6 +4,7 @@ struct Frame {
     index: u64
     pc: u64 = 0
     entered: u64
+    invocation: u64 = 0
     base: u64
     outer: u64
 }
@@ -33,6 +34,11 @@ fn exported(program: Program, name: str) -> u64 fails { Issue } {
 
 fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
+    let invocation = 0u64
+    if vm.meter.timeline.enabled {
+        let parent = if vm.frames.len() == 0 { 0u64 } else { vm.frames[vm.frames.len() - 1].invocation }
+        invocation = enter_timeline(mut vm.meter.timeline, index, parent, at, vm.steps)?
+    }
     if vm.meter.functions.len() > 0 {
         if vm.frames.len() > 0 {
             let from = vm.frames[vm.frames.len() - 1].index
@@ -49,7 +55,7 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
     let base = vm.stack.len() - sig.params.len()
     let slots = base + body.locals.len()
     if slots + body.peak > 262144 { fail Issue { at: at, why: "stack capacity exceeded" } }
-    vm.frames.push(Frame { index: index, entered: vm.steps, base: base, outer: vm.labels.len() })
+    vm.frames.push(Frame { index: index, entered: vm.steps, invocation: invocation, base: base, outer: vm.labels.len() })
     while vm.stack.len() < slots { vm.stack.push(0) }
 }
 
@@ -95,6 +101,7 @@ fn operand(mut vm: Machine, op: Op) -> u64 fails { Issue } {
 }
 
 fn leave(program: Program, mut vm: Machine, frame: Frame) {
+    if frame.invocation > 0 { vm.meter.timeline.calls[frame.invocation - 1].stop = vm.steps }
     if vm.meter.functions.len() > 0 { vm.meter.functions[frame.index].total += vm.steps - frame.entered }
     let n = signature(program.image, frame.index).results.len()
     move_results(mut vm, frame.base, n)
@@ -107,6 +114,7 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     let frame = vm.frames[top]
     let op = procedure_at(program, frame.index).ops[frame.pc]
     if vm.steps >= budget { fail Issue { at: op.at, why: "instruction limit exceeded" } }
+    if vm.meter.timeline.enabled { record_offset(mut vm.meter.timeline, op.at)? }
     if vm.meter.functions.len() > 0 { count_step(mut vm.meter, frame, top + 1) }
     vm.steps += 1
     vm.frames[top].pc += 1

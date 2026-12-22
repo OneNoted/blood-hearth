@@ -14,6 +14,7 @@ struct Profile { report: Report, meter: Meter }
 struct CallEdge { caller: u64, callee: u64, at: u64, count: u64 }
 
 struct Meter {
+    timeline: Timeline = Timeline {}
     edges: Vec<CallEdge> = []
     by_site: Map<u64,u64> = Map.new()
     spans: Vec<Interval> = []
@@ -22,7 +23,11 @@ struct Meter {
 }
 
 fn launch_metered(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
-    let meter = Meter {}
+    launch_with_detail(program, rows, false)
+}
+
+fn launch_with_detail(program: Program, rows: Vec<Request>, detail: bool) -> Machine fails { Issue } {
+    let meter = Meter { timeline: Timeline { enabled: detail } }
     for i in 0u64..function_count(program.image) {
         let tally = Tally {}
         if i >= program.image.foreign.len() {

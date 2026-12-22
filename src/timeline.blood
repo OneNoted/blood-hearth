@@ -1,0 +1,32 @@
+namespace hearth
+
+struct Invocation {
+    index: u64
+    parent: u64
+    at: u64
+    start: u64
+    stop: u64
+}
+
+struct Timeline {
+    enabled: bool = false
+    offsets: Vec<u64> = []
+    calls: Vec<Invocation> = []
+}
+
+fn enter_timeline(mut timeline: Timeline, index: u64, parent: u64, at: u64, steps: u64) -> u64 fails { Issue } {
+    if timeline.calls.len() >= 32768 {
+        fail Issue { at: at, why: "timeline exceeds 32768 calls, use a summary profile" }
+    }
+    timeline.calls.push(Invocation {
+        index: index, parent: parent, at: at, start: steps, stop: steps
+    })
+    timeline.calls.len()
+}
+
+fn record_offset(mut timeline: Timeline, at: u64) fails { Issue } {
+    if timeline.offsets.len() >= 262144 {
+        fail Issue { at: at, why: "timeline exceeds 262144 instructions, use a summary profile" }
+    }
+    timeline.offsets.push(at)
+}
