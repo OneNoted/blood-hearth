@@ -88,8 +88,7 @@ fn call_type(image: Image, mut state: Types, op: Op) -> Signature fails { Issue 
     sig
 }
 
-fn target_function(image: Image, op: Op, slot: u64) -> u64 fails { Issue } {
-    let table = image.tables[op.other]
+fn target_function(image: Image, table: Table, op: Op, slot: u64) -> u64 fails { Issue } {
     if slot >= table.slots.len() { fail check_error(op, "table index out of bounds") }
     let index = match table.slots[slot] {
         .Some { value } => value,

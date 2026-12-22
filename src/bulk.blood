@@ -6,6 +6,8 @@ fn bulk_name(action: u64) -> str {
         9 => "data.drop",
         10 => "memory.copy",
         11 => "memory.fill",
+        12 => "table.init",
+        13 => "elem.drop",
         _ => "",
     }
 }
@@ -18,13 +20,20 @@ fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
     let action = natural(mut r)?
     if bulk_name(action) == "" { fail Issue { at: at, why: "unsupported 0xfc instruction $action" } }
     let op = Op { code: 252, at: at, action: action }
+    if action >= 12 {
+        op.arg = natural(mut r)?
+        if action == 12 { op.other = natural(mut r)? }
+        return op
+    }
     if action == 8 || action == 9 { op.arg = natural(mut r)? }
     if action != 9 { first_memory(mut r)? }
     if action == 10 { first_memory(mut r)? }
     op
 }
 
-fn check_bulk(memory: Linear, mut state: Types, op: Op) fails { Issue } {
+fn check_bulk(image: Image, mut state: Types, op: Op) fails { Issue } {
+    if op.action >= 12 { return check_table_op(image, mut state, op) }
+    let memory = image.memory
     if op.action == 8 || op.action == 9 {
         if memory.data_count is .None { fail check_error(op, "missing data count") }
         if op.arg >= memory.segments.len() { fail check_error(op, "invalid data segment") }
@@ -35,6 +44,7 @@ fn check_bulk(memory: Linear, mut state: Types, op: Op) fails { Issue } {
 }
 
 fn bulk_access(mut vm: Machine, op: Op) fails { Issue } {
+    if op.action >= 12 { return table_access(mut vm, op) }
     if op.action == 9 {
         vm.segments[op.arg] = []
         return

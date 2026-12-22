@@ -15,6 +15,9 @@ struct Machine {
     globals: Vec<u64> = []
     memory: Vec<u8> = []
     segments: Vec<Vec<u8>> = []
+    tables: Vec<Table> = []
+    elements: Vec<Vec<Option<u64>>> = []
+    entries_left: u64 = 1048576
     bulk_left: u64 = 67108864
 }
 
@@ -38,6 +41,7 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
 
 fn instantiate(program: Program) -> Machine fails { Issue } {
     let vm = Machine {
+        tables: program.image.tables, elements: program.image.elements,
         memory: program.image.memory.seed, segments: program.image.memory.segments
     }
     for g in program.image.globals { vm.globals.push(g.bits) }
@@ -99,7 +103,7 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
         enter(program, mut vm, op.arg, op.at)?
     } else if code == 17 {
         let slot = operand(mut vm, op)?
-        let index = target_function(program.image, op, slot)?
+        let index = target_function(program.image, vm.tables[op.other], op, slot)?
         enter(program, mut vm, index, op.at)?
     } else if code == 26 {
         let _ = operand(mut vm, op)?
