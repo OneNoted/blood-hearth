@@ -25,3 +25,31 @@ test "import rows have labels but no guest disassembly or device data" {
     assert !text.contains("0xfffffffc")
     assert !text.contains("by_site")
 }
+
+test "a direct profile includes startup and matches the corresponding recording" {
+    let code = prepare(load(seeded_module())?)?
+    let rows = requests("[[\"call\",\"a\"],[\"return\",\"41\"]]")?
+    let from_file = profile_data(code, profile_replay(code, rows, 5)?)?
+    let direct = profile_data(code, profile_call(code, "a", [], 5)?)?
+    assert std.json.encode(direct) == std.json.encode(from_file)
+    assert direct.summary.steps == 5 && direct.spans[0].row == 0
+}
+
+test "the direct call validates argument width and charges initialization" {
+    let dispatch = prepare(load(dispatch_image())?)?
+    let good = profile_call(dispatch, "a", ["0x0"], 8)?
+    assert good.report.steps == 8
+    let bad = try { let _ = profile_call(dispatch, "a", ["4294967296"], 8)?; false }
+        catch { Issue { .. } => true }
+    assert bad
+    let code = prepare(load(seeded_module())?)?
+    let limited = try { let _ = profile_call(code, "a", [], 4)?; false }
+        catch { Issue { why, .. } => why.contains("instruction limit") }
+    assert limited
+}
+
+test "a failed export never returns a profile with partial counters" {
+    let code = prepare(load(dispatch_image())?)?
+    assert try { let _ = profile_call(code, "a", ["1"], 8)?; false }
+        catch { Issue { why, .. } => why.contains("mismatch") }
+}
