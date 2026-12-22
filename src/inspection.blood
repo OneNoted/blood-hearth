@@ -1,0 +1,35 @@
+namespace hearth
+
+struct Inspection {
+    profile: ProfileReport
+    calls: Vec<Invocation>
+    offsets: Vec<u64>
+}
+
+fn inspection(program: Program, vm: Machine, report: Report) -> Inspection fails { Issue } {
+    let tape = vm.meter.timeline
+    let summary = profile_data(program, Profile { report: report, meter: vm.meter })?
+    Inspection { profile: summary, calls: tape.calls, offsets: tape.offsets }
+}
+
+fn inspect_call(program: Program, name: str, inputs: Vec<str>) -> Inspection fails { Issue } {
+    let vm = launch_with_detail(program, [], true)?
+    let report = single_call(program, mut vm, name, inputs, 1000000)?
+    inspection(program, vm, report)
+}
+
+fn inspect_replay(program: Program, rows: Vec<Request>) -> Inspection fails { Issue } {
+    let vm = launch_with_detail(program, rows, true)?
+    let report = complete_replay(program, mut vm, 4000000)?
+    inspection(program, vm, report)
+}
+
+fn embed_report(data: Inspection, template: str) -> str fails { Issue } {
+    let parts = template.split("@@HEARTH@@")
+    if parts.len() != 2 { fail Issue { at: 0, why: "expected one data marker in report template" } }
+    let body = std.json.encode(data).replace("<", "\\u003c")
+    let out = parts[0]
+    out.push(body)
+    out.push(parts[1])
+    out
+}

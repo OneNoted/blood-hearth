@@ -35,3 +35,32 @@ test "ordinary profiles do not retain execution history" {
     assert p.meter.timeline.calls.len() == 0
     assert p.meter.timeline.offsets.len() == 0
 }
+
+test "a closed export and equivalent recording generate identical inspection data" {
+    let code = nesting_program()?
+    let rows = requests("[[\"call\",\"a\"],[\"return\",\"42\"]]")?
+    let single = inspect_call(code, "a", [])?
+    let tape = inspect_replay(code, rows)?
+    assert std.json.encode(single) == std.json.encode(tape)
+    assert single.offsets.len() == single.profile.summary.steps
+    assert single.calls.len() == 3 && single.calls[1].stop == 3
+}
+
+test "escape module labels before placing JSON inside HTML" {
+    let module = with_names([1,14,1,0,11,60,47,83,99,82,105,80,116,62,60,38])
+    let data = inspect_call(prepare(load(module)?)?, "a", [])?
+    assert data.profile.functions[0].name == "</ScRiPt><&"
+    let page = embed_report(data, "head@@HEARTH@@tail")?
+    assert page.starts_with("head{") && page.ends_with("}tail")
+    assert !page.contains("<") && !page.contains("@@HEARTH@@")
+    assert page.contains("\\u003c/ScRiPt>")
+}
+
+test "empty or ambiguous template markers produce a clear diagnostic" {
+    let data = inspect_replay(link_replay(load(sensor_module())?)?, sensor_session())?
+    for template in ["", "prefix", "@@HEARTH@@@@HEARTH@@"] {
+        let rejected = try { let _ = embed_report(data, template)?; false }
+            catch { Issue { why, .. } => why.contains("template") }
+        assert rejected
+    }
+}

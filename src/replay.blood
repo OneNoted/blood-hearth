@@ -60,10 +60,14 @@ fn run_request(program: Program, mut vm: Machine, budget: u64, row: u64, name: s
 
 fn profile_call(program: Program, name: str, inputs: Vec<str>, budget: u64) -> Profile fails { Issue } {
     let vm = launch_metered(program, [])?
+    let report = single_call(program, mut vm, name, inputs, budget)?
+    Profile { report: report, meter: vm.meter }
+}
+
+fn single_call(program: Program, mut vm: Machine, name: str, inputs: Vec<str>, budget: u64) -> Report fails { Issue } {
     start_replay(program, mut vm, budget)?
     let _ = run_request(program, mut vm, budget, 1, name, inputs)?
-    let report = Report { calls: 1, imports: vm.tape.imports, steps: vm.steps }
-    Profile { report: report, meter: vm.meter }
+    Report { calls: 1, imports: vm.tape.imports, steps: vm.steps }
 }
 
 fn complete_replay(program: Program, mut vm: Machine, budget: u64) -> Report fails { Issue } {
