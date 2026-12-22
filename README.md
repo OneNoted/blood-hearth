@@ -23,6 +23,12 @@ func 1 "distance" (i32, i32) -> (i32) @73
 
 Start at byte 73. The function takes its second argument and calls function 0, then does the same for its first argument. At byte 81 it subtracts the two results. Look at byte 66 to see where each conversion rounds toward zero.
 
+## Explore a call tree
+
+Run `mise run demo` and open `build/chimes.html` locally. The [Chimes guest](examples/chimes/src/main.blood) counts all the ways to fill eleven beats with three instruments. Its WebAssembly runs inside Hearth. Select a colored bar to see its instructions, zoom to a call and step with the arrow keys.
+
+The same command builds two device examples, `build/scan.html` and `build/interrupt.html`. Each page works offline as a single file. [Make a report from another guest](docs/releases/v0.9.0.md) or inspect its raw recording with **Save JSON**.
+
 ## Replay a device recording
 
 ```sh
