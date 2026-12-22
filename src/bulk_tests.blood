@@ -76,3 +76,45 @@ test "the checker reports bulk operations and operand types" {
     assert problem(expression([252,11,0,65,0])).contains("memory.fill: missing memory")
     assert problem(memory_module(1,1,[65,0,66,2,65,1,252,10,0,0,65,0])).contains("memory.copy: expected i32")
 }
+
+fn passive_module(ops: Vec<u8>) -> Vec<u8> {
+    let source = memory_module(1,1,ops)
+    let out = source[0..32]
+    for b in [12u8,1,1] { out.push(b) }
+    for i in 32u64..source.len() { out.push(source[i]) }
+    for b in [11u8,7,1,1,4,52,18,120,86] { out.push(b) }
+    out
+}
+
+test "initializing from part of a passive segment can be repeated in a fresh instance" {
+    let bytes = passive_module([
+        65,6,65,2,65,2,252,8,0,0,
+        252,9,0,252,9,0,
+        65,6,65,0,65,0,252,8,0,0,
+        65,6,47,1,0
+    ])
+    let program = prepare(load(bytes)?)?
+    for i in 0u64..2 {
+        let vm = run_export(program, "a", [], 30)?
+        assert vm.stack[0] == 0x5678 && vm.bulk_left == 67108862
+    }
+}
+
+test "memory.init rejects nonempty reuse after drop and a past-end source at zero length" {
+    let dropped = passive_module([252,9,0,65,0,65,0,65,1,252,8,0,0,65,0])
+    assert run_error(dropped, "a", [], 20).contains("data segment out of bounds")
+    let empty = passive_module([65,0,65,5,65,0,252,8,0,0,65,0])
+    assert run_error(empty, "a", [], 20).contains("data segment out of bounds")
+}
+
+test "the checker verifies data counts and segment references even in dead code" {
+    assert problem(memory_module(1,1,[0,252,9,0])).contains("missing data count")
+    assert problem(passive_module([0,252,8,1,0])).contains("invalid data segment")
+}
+
+test "an active segment is unavailable to memory.init after instantiation" {
+    let source = passive_module([65,0,65,0,65,1,252,8,0,0,65,0])
+    source.truncate(source.len() - 9)
+    for b in [11u8,10,1,0,65,0,11,4,52,18,120,86] { source.push(b) }
+    assert run_error(source, "a", [], 20).contains("data segment out of bounds")
+}

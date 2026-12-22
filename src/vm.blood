@@ -14,6 +14,7 @@ struct Machine {
     stack: Vec<u64> = []
     globals: Vec<u64> = []
     memory: Vec<u8> = []
+    segments: Vec<Vec<u8>> = []
     bulk_left: u64 = 67108864
 }
 
@@ -44,7 +45,10 @@ fn start_export(program: Program, name: str, args: Vec<u64>) -> Machine fails { 
             fail Issue { at: 0, why: "argument $i does not fit i32" }
         }
     }
-    let vm = Machine { stack: args, memory: program.image.memory.seed }
+    let vm = Machine {
+        stack: args, memory: program.image.memory.seed,
+        segments: program.image.memory.segments
+    }
     for g in program.image.globals { vm.globals.push(g.bits) }
     enter(program, mut vm, index, 0)?
     vm

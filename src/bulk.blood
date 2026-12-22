@@ -25,22 +25,36 @@ fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
 }
 
 fn check_bulk(memory: Linear, mut state: Types, op: Op) fails { Issue } {
-    if op.action < 10 { fail check_error(op, "segment operations are unsupported") }
+    if op.action == 8 || op.action == 9 {
+        if memory.data_count is .None { fail check_error(op, "missing data count") }
+        if op.arg >= memory.segments.len() { fail check_error(op, "invalid data segment") }
+        if op.action == 9 { return }
+    }
     if !memory.present { fail check_error(op, "missing memory") }
     for i in 0u64..3 { let _ = expect_kind(mut state, op, Kind.I32)? }
 }
 
 fn bulk_access(mut vm: Machine, op: Op) fails { Issue } {
+    if op.action == 9 {
+        vm.segments[op.arg] = []
+        return
+    }
     let count = operand(mut vm, op)?
     let source = operand(mut vm, op)?
     let dest = operand(mut vm, op)?
     if dest + count > vm.memory.len() || (op.action == 10 && source + count > vm.memory.len()) {
         fail check_error(op, "memory access out of bounds")
     }
+    if op.action == 8 && source + count > vm.segments[op.arg].len() {
+        fail check_error(op, "data segment out of bounds")
+    }
     if count > vm.bulk_left { fail check_error(op, "bulk memory budget exceeded") }
     vm.bulk_left -= count
     if count == 0 { return }
-    if op.action == 10 {
+    if op.action == 8 {
+        let span = vm.segments[op.arg][source..source + count]
+        write_bytes(mut vm.memory, dest, span)
+    } else if op.action == 10 {
         vm.memory.copy_within(dest, source, count)
     } else {
         vm.memory[dest] = (source & 255).to_u8()
