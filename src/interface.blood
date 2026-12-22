@@ -1,0 +1,99 @@
+namespace hearth
+
+struct Routine {
+    type_index: u64
+    locals: Vec<Kind>
+    body: Reader
+}
+
+struct Export { name: str, kind: u8, index: u64 }
+
+struct Image {
+    types: Vec<Signature> = []
+    functions: Vec<Routine> = []
+    exports: Vec<Export> = []
+}
+
+fn type_index(mut r: Reader, size: u64) -> u64 fails { Issue } {
+    let at = r.pos
+    let index = natural(mut r)?
+    if index >= size { fail Issue { at: at, why: "invalid type index $index" } }
+    index
+}
+
+fn read_exports(mut r: Reader, functions: u64) -> Vec<Export> fails { Issue } {
+    let n = count(mut r)?
+    let seen: Map<str, bool> = Map.new()
+    let entries: Vec<Export> = []
+    for i in 0u64..n {
+        let at = r.pos
+        let name = read_name(mut r)?
+        if seen.get(name) ?? false { fail Issue { at: at, why: "duplicate export name" } }
+        seen.insert(name, true)
+        let kind = byte(mut r)?
+        if kind > 3 { fail Issue { at: r.pos - 1, why: "unsupported export kind $kind" } }
+        let index = natural(mut r)?
+        if kind == 0 && index >= functions { fail Issue { at: at, why: "invalid function index $index" } }
+        entries.push(Export { name: name, kind: kind, index: index })
+    }
+    entries
+}
+
+fn read_function(mut r: Reader, index: u64) -> Routine fails { Issue } {
+    let length = natural(mut r)?
+    let body = region(mut r, length)?
+    let groups = count(mut body)?
+    let locals: Vec<Kind> = []
+    for i in 0u64..groups {
+        let n = count(mut body)?
+        if n > 65536 - locals.len() { fail Issue { at: body.pos, why: "too many locals" } }
+        let kind = read_kind(mut body)?
+        for k in 0u64..n { locals.push(kind) }
+    }
+    if body.pos == body.end || body.bytes[body.end - 1] != 11 {
+        fail Issue { at: body.end, why: "missing function end" }
+    }
+    Routine { type_index: index, locals: locals, body: body }
+}
+
+fn load(bytes: Vec<u8>) -> Image fails { Issue } {
+    let image = Image {}
+    let declarations: Vec<u64> = []
+    for s in sections(bytes)? {
+        let r = s.body
+        if s.id == 1 {
+            let n = count(mut r)?
+            for i in 0u64..n { image.types.push(read_signature(mut r)?) }
+        } else if s.id == 2 {
+            if count(mut r)? > 0 { fail Issue { at: s.at, why: "imports are unsupported" } }
+        } else if s.id == 3 {
+            let n = count(mut r)?
+            for i in 0u64..n { declarations.push(type_index(mut r, image.types.len())?) }
+        } else if s.id == 7 {
+            image.exports = read_exports(mut r, declarations.len())?
+        } else if s.id == 10 {
+            let n = count(mut r)?
+            if n != declarations.len() { fail Issue { at: s.at, why: "function and code counts differ" } }
+            for index in declarations { image.functions.push(read_function(mut r, index)?) }
+        } else { continue }
+        exhausted(r)?
+    }
+    if image.functions.len() != declarations.len() {
+        fail Issue { at: bytes.len(), why: "function and code counts differ" }
+    }
+    image
+}
+
+fn interface_text(image: Image) -> str {
+    let out = ""
+    let labels = ["func","table","memory","global"]
+    for entry in image.exports {
+        if out.len() > 0 { out.push("\n") }
+        out.push("${labels[entry.kind]} ${entry.index} ${std.json.encode(entry.name)}")
+        if entry.kind == 0 {
+            let f = image.functions[entry.index]
+            out.push(" ${signature_text(image.types[f.type_index])} @${f.body.pos}")
+        }
+    }
+    out
+}

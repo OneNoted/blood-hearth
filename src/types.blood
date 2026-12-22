@@ -1,0 +1,68 @@
+namespace hearth
+
+@derive(Eq)
+enum Kind { I32, I64, F32, F64, FuncRef, ExternRef, V128 }
+
+struct Signature {
+    params: Vec<Kind>
+    results: Vec<Kind>
+}
+
+fn kind_name(kind: Kind) -> str {
+    match kind {
+        .I32 => "i32",
+        .I64 => "i64",
+        .F32 => "f32",
+        .F64 => "f64",
+        .FuncRef => "funcref",
+        .ExternRef => "externref",
+        .V128 => "v128",
+    }
+}
+
+fn read_kind(mut r: Reader) -> Kind fails { Issue } {
+    let b = byte(mut r)?
+    match b {
+        127 => Kind.I32,
+        126 => Kind.I64,
+        125 => Kind.F32,
+        124 => Kind.F64,
+        123 => Kind.V128,
+        112 => Kind.FuncRef,
+        111 => Kind.ExternRef,
+        _ => fail Issue { at: r.pos - 1, why: "unsupported value type $b" },
+    }
+}
+
+fn count(mut r: Reader) -> u64 fails { Issue } {
+    let n = natural(mut r)?
+    if n > 65536 { fail Issue { at: r.pos, why: "vector exceeds 65536 entries" } }
+    n
+}
+
+fn kinds(mut r: Reader) -> Vec<Kind> fails { Issue } {
+    let list: Vec<Kind> = []
+    let n = count(mut r)?
+    for i in 0u64..n { list.push(read_kind(mut r)?) }
+    list
+}
+
+fn read_signature(mut r: Reader) -> Signature fails { Issue } {
+    if byte(mut r)? != 96 { fail Issue { at: r.pos - 1, why: "expected a function type" } }
+    let params = kinds(mut r)?
+    Signature { params: params, results: kinds(mut r)? }
+}
+
+fn type_text(types: Vec<Kind>) -> str {
+    let result = "("
+    for kind in types {
+        if result.len() > 1 { result.push(", ") }
+        result.push(kind_name(kind))
+    }
+    result.push(")")
+    result
+}
+
+fn signature_text(signature: Signature) -> str {
+    "${type_text(signature.params)} -> ${type_text(signature.results)}"
+}
