@@ -1,0 +1,31 @@
+namespace hearth
+
+struct Tally {
+    calls: u64 = 0
+    own: u64 = 0
+    total: u64 = 0
+    visits: Vec<u64> = []
+}
+
+struct Meter {
+    functions: Vec<Tally> = []
+    max_depth: u64 = 0
+}
+
+fn launch_metered(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
+    let meter = Meter {}
+    for i in 0u64..function_count(program.image) {
+        let tally = Tally {}
+        if i >= program.image.foreign.len() {
+            tally.visits.resize(procedure_at(program, i).ops.len(), 0u64)
+        }
+        meter.functions.push(tally)
+    }
+    initialize(program, rows, meter)
+}
+
+fn count_step(mut meter: Meter, frame: Frame, depth: u64) {
+    if depth > meter.max_depth { meter.max_depth = depth }
+    meter.functions[frame.index].own += 1
+    meter.functions[frame.index].visits[frame.pc] += 1
+}

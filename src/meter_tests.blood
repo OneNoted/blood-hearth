@@ -1,0 +1,31 @@
+namespace hearth
+
+fn nesting_program() -> Program fails { Issue } {
+    prepare(load(module_bytes([
+        1,5,1,96,0,1,127,
+        3,3,2,0,0,
+        7,5,1,1,97,0,1,
+        10,16,2,6,0,65,21,12,0,11,
+        7,0,16,0,16,0,106,11
+    ]))?)
+}
+
+test "two invocations add visits and separate child work from caller instructions" {
+    let code = nesting_program()?
+    let vm = launch_metered(code, [])?
+    begin_export(code, mut vm, "a", [])?
+    resume(code, mut vm, 8)?
+    assert vm.stack[0] == 42
+    assert vm.meter.max_depth == 2
+    assert vm.meter.functions[0].calls == 2
+    assert vm.meter.functions[0].visits == [2,2,0]
+    assert vm.meter.functions[1].visits == [1,1,1,1]
+    assert vm.meter.functions[0].own == 4 && vm.meter.functions[0].total == 4
+    assert vm.meter.functions[1].own == 4 && vm.meter.functions[1].total == 8
+}
+
+test "ordinary execution allocates no per-instruction counters" {
+    let vm = run_export(nesting_program()?, "a", [], 8)?
+    assert vm.meter.functions.len() == 0
+    assert vm.steps == 8
+}

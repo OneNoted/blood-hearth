@@ -3,11 +3,13 @@ namespace hearth
 struct Frame {
     index: u64
     pc: u64 = 0
+    entered: u64
     base: u64
     outer: u64
 }
 
 struct Machine {
+    meter: Meter = Meter {}
     tape: Tape = Tape {}
     steps: u64 = 0
     frames: Vec<Frame> = []
@@ -31,6 +33,7 @@ fn exported(program: Program, name: str) -> u64 fails { Issue } {
 
 fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
+    if vm.meter.functions.len() > 0 { vm.meter.functions[index].calls += 1 }
     if index < program.image.foreign.len() {
         host_call(program.image, mut vm, index, at)?
         return
@@ -40,7 +43,7 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
     let base = vm.stack.len() - sig.params.len()
     let slots = base + body.locals.len()
     if slots + body.peak > 262144 { fail Issue { at: at, why: "stack capacity exceeded" } }
-    vm.frames.push(Frame { index: index, base: base, outer: vm.labels.len() })
+    vm.frames.push(Frame { index: index, entered: vm.steps, base: base, outer: vm.labels.len() })
     while vm.stack.len() < slots { vm.stack.push(0) }
 }
 
@@ -49,8 +52,12 @@ fn instantiate(program: Program) -> Machine fails { Issue } {
 }
 
 fn with_tape(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
+    initialize(program, rows, Meter {})
+}
+
+fn initialize(program: Program, rows: Vec<Request>, meter: Meter) -> Machine fails { Issue } {
     let vm = Machine {
-        tape: Tape { rows: rows },
+        meter: meter, tape: Tape { rows: rows },
         tables: program.image.tables, elements: program.image.elements,
         memory: program.image.memory.seed, segments: program.image.memory.segments
     }
@@ -82,6 +89,7 @@ fn operand(mut vm: Machine, op: Op) -> u64 fails { Issue } {
 }
 
 fn leave(program: Program, mut vm: Machine, frame: Frame) {
+    if vm.meter.functions.len() > 0 { vm.meter.functions[frame.index].total += vm.steps - frame.entered }
     let n = signature(program.image, frame.index).results.len()
     move_results(mut vm, frame.base, n)
     vm.labels.truncate(frame.outer)
@@ -93,6 +101,7 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     let frame = vm.frames[top]
     let op = procedure_at(program, frame.index).ops[frame.pc]
     if vm.steps >= budget { fail Issue { at: op.at, why: "instruction limit exceeded" } }
+    if vm.meter.functions.len() > 0 { count_step(mut vm.meter, frame, top + 1) }
     vm.steps += 1
     vm.frames[top].pc += 1
     let code = op.code
