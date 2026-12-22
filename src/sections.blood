@@ -14,6 +14,7 @@ fn order(id: u8) -> u8 {
 }
 
 fn sections(bytes: Vec<u8>) -> Vec<Section> fails { Issue } {
+    if bytes.len() > 16777216 { fail Issue { at: 0, why: "module exceeds 16 MiB" } }
     let r = reader(bytes)
     for expected in [0u8,97,115,109,1,0,0,0] {
         let actual = byte(mut r)?
@@ -23,6 +24,7 @@ fn sections(bytes: Vec<u8>) -> Vec<Section> fails { Issue } {
     let parts: Vec<Section> = []
     let last = 0u8
     while r.pos < r.end {
+        if parts.len() >= 65536 { fail Issue { at: r.pos, why: "too many sections" } }
         let at = r.pos
         let id = byte(mut r)?
         if id > 12 { fail Issue { at: at, why: "unknown section $id" } }

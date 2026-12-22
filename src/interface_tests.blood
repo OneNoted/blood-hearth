@@ -44,3 +44,31 @@ test "code bodies are paired exactly once" {
     assert interface_problem(module_bytes([10,4,1,2,0,11])).contains("count")
     assert interface_problem(module_bytes([1,2,0,0])).contains("trailing")
 }
+
+test "local declarations share a module-wide slot budget" {
+    let code: Vec<u8> = [1,4,1,96,0,0,3,6,5,0,0,0,0,0,10,36,5]
+    for i in 0..5 {
+        for b in [6u8,1,128,128,4,127,11] { code.push(b) }
+    }
+    assert interface_problem(module_bytes(code)).contains("module local limit")
+}
+
+test "one function cannot claim more than its own local budget" {
+    let code: Vec<u8> = [1,4,1,96,0,0,3,2,1,0,10,10,1,8,2,128,128,4,127,1,126,11]
+    assert interface_problem(module_bytes(code)).contains("too many locals")
+}
+
+test "a repeated type index consumes the expanded interface budget" {
+    let code: Vec<u8> = [1,133,8,1,96,128,8]
+    for i in 0..1024 { code.push(127) }
+    for b in [0u8,2,134,8,129,2] { code.push(b) }
+    for i in 0..257 { for j in 0..4 { code.push(0) } }
+    assert interface_problem(module_bytes(code)).contains("expanded signatures")
+}
+
+test "a full-sized group stores its width once" {
+    let image = load(module_bytes([1,4,1,96,0,0,3,2,1,0,10,8,1,6,1,128,128,4,127,11]))?
+    assert image.functions[0].locals.len() == 1
+    assert image.functions[0].slots == 65536
+    assert image.functions[0].locals[0].kind == Kind.I32
+}

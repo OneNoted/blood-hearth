@@ -1,8 +1,11 @@
 namespace hearth
 
+struct LocalRun { count: u64, kind: Kind }
+
 struct Routine {
     type_index: u64
-    locals: Vec<Kind>
+    locals: Vec<LocalRun>
+    slots: u64
     body: Reader
 }
 
@@ -45,17 +48,19 @@ fn read_function(mut r: Reader, index: u64) -> Routine fails { Issue } {
     let length = natural(mut r)?
     let body = region(mut r, length)?
     let groups = count(mut body)?
-    let locals: Vec<Kind> = []
+    let locals: Vec<LocalRun> = []
+    let slots = 0u64
     for i in 0u64..groups {
         let n = count(mut body)?
-        if n > 65536 - locals.len() { fail Issue { at: body.pos, why: "too many locals" } }
+        if n > 65536 - slots { fail Issue { at: body.pos, why: "too many locals" } }
         let kind = read_kind(mut body)?
-        for k in 0u64..n { locals.push(kind) }
+        if n != 0 { locals.push(LocalRun { count: n, kind: kind }) }
+        slots += n
     }
     if body.pos == body.end || body.bytes[body.end - 1] != 11 {
         fail Issue { at: body.end, why: "missing function end" }
     }
-    Routine { type_index: index, locals: locals, body: body }
+    Routine { type_index: index, locals: locals, slots: slots, body: body }
 }
 
 fn load(bytes: Vec<u8>) -> Image fails { Issue } {
@@ -76,15 +81,30 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
         } else if s.id == 10 {
             let n = count(mut r)?
             if n != declarations.len() { fail Issue { at: s.at, why: "function and code counts differ" } }
-            for index in declarations { image.functions.push(read_function(mut r, index)?) }
+            let slots = 0u64
+            for index in declarations {
+                let f = read_function(mut r, index)?
+                slots += f.slots
+                if slots > 262144 { fail Issue { at: f.body.pos, why: "module local limit exceeded" } }
+                image.functions.push(f)
+            }
         } else { continue }
         exhausted(r)?
     }
     if image.functions.len() != declarations.len() {
         fail Issue { at: bytes.len(), why: "function and code counts differ" }
     }
+    let units = 0u64
+    for t in image.foreign { units += signature_size(image.types[t]) }
+    for f in image.functions { units += signature_size(image.types[f.type_index]) }
+    for e in image.exports {
+        if e.kind == 0 { units += signature_size(signature(image, e.index)) }
+    }
+    if units > 262144 { fail Issue { at: bytes.len(), why: "expanded signatures exceed module limit" } }
     image
 }
+
+fn signature_size(sig: Signature) -> u64 { sig.params.len() + sig.results.len() }
 
 fn external_kind(kind: u8) -> str {
     let labels = ["func","table","memory","global"]

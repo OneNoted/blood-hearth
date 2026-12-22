@@ -50,7 +50,6 @@ fn read_imports(mut r: Reader, mut image: Image) fails { Issue } {
         if kind == 0 {
             let t = type_index(mut r, image.types.len())?
             image.foreign.push(t)
-            detail = signature_text(image.types[t])
         } else if kind == 1 {
             let t = read_kind(mut r)?
             if t != Kind.FuncRef && t != Kind.ExternRef { fail Issue { at: r.pos - 1, why: "invalid table element" } }
@@ -72,7 +71,8 @@ fn import_text(image: Image) -> str {
     let out = ""
     for p in image.ports {
         if out.len() > 0 { out.push("\n") }
-        out.push("${external_kind(p.kind)} ${p.index} ${std.json.encode(p.module)}.${std.json.encode(p.field)} ${p.detail}")
+        let detail = if p.kind == 0 { signature_text(signature(image, p.index)) } else { p.detail }
+        out.push("${external_kind(p.kind)} ${p.index} ${std.json.encode(p.module)}.${std.json.encode(p.field)} $detail")
     }
     out
 }
