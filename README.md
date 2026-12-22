@@ -23,6 +23,17 @@ func 1 "distance" (i32, i32) -> (i32) @73
 
 Start at byte 73. The function takes its second argument and calls function 0, then does the same for its first argument. At byte 81 it subtracts the two results. Look at byte 66 to see where each conversion rounds toward zero.
 
+## See the answer change
+
+```sh
+mise run run -- check examples/scale.wasm
+mise run run -- run examples/scale.wasm fahrenheit -40
+mise run run -- trace examples/scale.wasm distance -1 1
+mise run run -- cases examples/scale.wasm examples/scale.json
+```
+
+The first conversion returns -40. The second call takes 22 steps, visits both routines and returns 2. Look at the operands before the subtraction at byte 81. The last command prints one JSON record per request, including an out-of-range input and the successful call after it. [The execution guide](docs/releases/v0.2.0.md) covers the register display, arguments and budgets.
+
 ## Trace the binary layout
 
 ```sh
@@ -35,12 +46,14 @@ The section table separates each section's starting offset from its payload offs
 
 ## Coverage
 
-Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports straight-line integer instructions, direct calls and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator before relying on a module's validity.
+Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports straight-line integer instructions, direct calls and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and direct calls. It checks every body, even if the entry point never calls it.
 
 Inputs are read into memory. The directory accepts up to 16 MiB and 65,536 sections. Interface vectors are limited to 65,536 elements. A function can declare 65,536 local slots, with a combined module budget of 262,144 local slots and a separate 262,144 signature elements across imported, defined and exported functions.
 
 ## Independent checks
 
 With Node.js and Python 3 on the path, run `mise run oracle`. It constructs a module with 352 signed integer constants, including both widths' extremes and padded encodings. It checks every decoded value against the result of calling the matching export in Node, looks up the opcode at each printed byte offset, and checks the import and export directories.
+
+The second suite compares 66 operators against Node over boundary values and seeded inputs. It also checks function calls and validation errors.
 
 To rebuild the fixtures with [wasm-tools](https://github.com/bytecodealliance/wasm-tools), run `wasm-tools parse examples/scale.wat -o examples/scale.wasm` and repeat for `ports`. See [the binary format](https://www.w3.org/TR/wasm-core-1/#binary-format%E2%91%A0) for the encoding.
