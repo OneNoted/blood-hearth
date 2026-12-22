@@ -77,7 +77,8 @@ fn op_text(op: Op) -> str {
     if op.code == 252 {
         let name = bulk_name(op.action)
         if op.action == 12 { return "$name elem=${op.arg} table=${op.other}" }
-        if op.action == 8 || op.action == 9 || op.action == 13 { return "$name ${op.arg}" }
+        if op.action == 14 { return "$name dst=${op.arg} src=${op.other}" }
+        if op.action == 8 || op.action == 9 || op.action == 13 || op.action == 16 { return "$name ${op.arg}" }
         return name
     }
     let text = operation(op.code)

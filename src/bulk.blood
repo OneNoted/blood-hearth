@@ -8,6 +8,8 @@ fn bulk_name(action: u64) -> str {
         11 => "memory.fill",
         12 => "table.init",
         13 => "elem.drop",
+        14 => "table.copy",
+        16 => "table.size",
         _ => "",
     }
 }
@@ -22,7 +24,7 @@ fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
     let op = Op { code: 252, at: at, action: action }
     if action >= 12 {
         op.arg = natural(mut r)?
-        if action == 12 { op.other = natural(mut r)? }
+        if action == 12 || action == 14 { op.other = natural(mut r)? }
         return op
     }
     if action == 8 || action == 9 { op.arg = natural(mut r)? }
