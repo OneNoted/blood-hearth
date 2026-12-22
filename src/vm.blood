@@ -1,0 +1,103 @@
+namespace hearth
+
+struct Frame {
+    index: u64
+    pc: u64 = 0
+    base: u64
+}
+
+struct Machine {
+    steps: u64 = 0
+    frames: Vec<Frame> = []
+    stack: Vec<u64> = []
+}
+
+fn exported(program: Program, name: str) -> u64 fails { Issue } {
+    for entry in program.image.exports {
+        if entry.kind == 0 && entry.name == name { return entry.index }
+    }
+    fail Issue { at: 0, why: "unknown export ${std.json.encode(name)}" }
+}
+
+fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
+    if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
+    let body = program.code[index]
+    let sig = signature(program.image, index)
+    let base = vm.stack.len() - sig.params.len()
+    let slots = base + body.locals.len()
+    if slots + body.peak > 262144 { fail Issue { at: at, why: "stack capacity exceeded" } }
+    vm.frames.push(Frame { index: index, base: base })
+    while vm.stack.len() < slots { vm.stack.push(0) }
+}
+
+fn start_export(program: Program, name: str, args: Vec<u64>) -> Machine fails { Issue } {
+    let index = exported(program, name)?
+    let params = signature(program.image, index).params
+    if args.len() != params.len() { fail Issue { at: 0, why: "expected ${params.len()} arguments, got ${args.len()}" } }
+    for i in 0u64..args.len() {
+        if params[i] == Kind.I32 && args[i] > mask(32) {
+            fail Issue { at: 0, why: "argument $i does not fit i32" }
+        }
+    }
+    let vm = Machine { stack: args }
+    enter(program, mut vm, index, 0)?
+    vm
+}
+
+fn operand(mut vm: Machine, op: Op) -> u64 fails { Issue } {
+    vm.stack.pop() ?? { fail check_error(op, "missing operand") }
+}
+
+fn leave(program: Program, mut vm: Machine, frame: Frame) {
+    let n = signature(program.image, frame.index).results.len()
+    let start = vm.stack.len() - n
+    for i in 0u64..n { vm.stack[frame.base + i] = vm.stack[start + i] }
+    vm.stack.truncate(frame.base + n)
+    let _ = vm.frames.pop()
+}
+
+fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
+    let top = vm.frames.len() - 1
+    let frame = vm.frames[top]
+    let op = program.code[frame.index].ops[frame.pc]
+    if vm.steps >= budget { fail Issue { at: op.at, why: "instruction limit exceeded" } }
+    vm.steps += 1
+    vm.frames[top].pc += 1
+    let code = op.code
+    if code == 0 {
+        fail Issue { at: op.at, why: "unreachable executed" }
+    } else if code == 1 {
+        return
+    } else if code == 11 || code == 15 {
+        leave(program, mut vm, frame)
+    } else if code == 16 {
+        enter(program, mut vm, op.arg, op.at)?
+    } else if code == 26 {
+        let _ = operand(mut vm, op)?
+    } else if code == 27 {
+        let condition = operand(mut vm, op)?
+        let b = operand(mut vm, op)?
+        let a = operand(mut vm, op)?
+        vm.stack.push(if condition != 0 { a } else { b })
+    } else if code == 32 {
+        vm.stack.push(vm.stack[frame.base + op.arg])
+    } else if code == 33 || code == 34 {
+        let value = operand(mut vm, op)?
+        vm.stack[frame.base + op.arg] = value
+        if code == 34 { vm.stack.push(value) }
+    } else if code == 65 || code == 66 {
+        vm.stack.push(op.arg)
+    } else {
+        let effect = int_effect(op)?
+        let right = operand(mut vm, op)?
+        let result = if effect.arity == 1 { unary(op, right)? }
+            else { binary(op, operand(mut vm, op)?, right)? }
+        vm.stack.push(result)
+    }
+}
+
+fn run_export(program: Program, name: str, args: Vec<u64>, budget: u64) -> Machine fails { Issue } {
+    let vm = start_export(program, name, args)?
+    while vm.frames.len() > 0 { step(program, mut vm, budget)? }
+    vm
+}

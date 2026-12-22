@@ -1,0 +1,61 @@
+namespace hearth
+
+fn evaluate(bytes: Vec<u8>, args: Vec<u64>) -> Vec<u64> fails { Issue } {
+    let program = prepare(load(bytes)?)?
+    let vm = run_export(program, "a", args, 4096)?
+    vm.stack
+}
+
+fn run_error(bytes: Vec<u8>, name: str, args: Vec<u64>, steps: u64) -> str {
+    try {
+        let _ = run_export(prepare(load(bytes)?)?, name, args, steps)?
+        ""
+    } catch { Issue { at, why } => "$at $why" }
+}
+
+test "execute integer instructions and select against raw register values" {
+    assert evaluate(constant_module(), [])[0] == 42
+    assert evaluate(expression([65,127,65,2,106]), [])[0] == 1
+    assert evaluate(expression([65,127,65,0,65,1,27]), [])[0] == mask(32)
+    assert evaluate(expression([65,127,65,0,65,0,27]), [])[0] == 0
+    assert evaluate(expression([66,42,66,2,126,167]), [])[0] == 84
+}
+
+test "return discards temporary values and stops the current body" {
+    let vm = run_export(prepare(load(expression([65,22,65,4,15,0]))?)?, "a", [], 3)?
+    assert vm.stack.len() == 1
+    assert vm.stack[0] == 4
+    assert vm.steps == 3
+}
+
+test "nested calls leave earlier operands and caller locals intact" {
+    let source = module_bytes([
+        1,6,1,96,1,127,1,127,
+        3,3,2,0,0,
+        7,5,1,1,97,0,1,
+        10,30,2,12,1,1,127,32,0,65,1,106,34,1,1,11,
+        15,0,65,7,32,0,16,0,32,0,106,106,1,1,1,11
+    ])
+    let v = evaluate(source, [20])?
+    assert v.len() == 1 && v[0] == 48
+    assert run_error(source, "a", [], 100).contains("expected 1 arguments")
+}
+
+test "a multi-value result replaces parameters in order" {
+    let source = module_bytes([
+        1,7,1,96,1,127,2,126,127,
+        3,2,1,0,7,5,1,1,97,0,0,
+        10,8,1,6,0,66,127,32,0,11
+    ])
+    let v = evaluate(source, [77])?
+    assert v.len() == 2 && v[0] == mask(64) && v[1] == 77
+}
+
+test "execution faults are located at the failing instruction" {
+    assert run_error(constant_module(), "missing", [], 10).contains("unknown export")
+    assert run_error(expression([0]), "a", [], 10) == "31 unreachable executed"
+    assert run_error(expression([65,1,65,0,110]), "a", [], 10) == "35 division by zero"
+    assert run_error(expression([16,0]), "a", [], 25) == "31 instruction limit exceeded"
+    assert run_error(expression([16,0]), "a", [], 5000).contains("call depth")
+    assert run_error(constant_module(), "a", [], 1) == "33 instruction limit exceeded"
+}
