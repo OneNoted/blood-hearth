@@ -25,19 +25,31 @@ struct ProfileReport {
 }
 
 fn profile_data(program: Program, profile: Profile) -> ProfileReport fails { Issue } {
+    bounded_profile(program, profile, 33554432)
+}
+
+fn report_space(remaining: u64, need: u64, at: u64) -> u64 fails { Issue } {
+    if need > remaining { fail Issue { at: at, why: "profile exceeds report size limit" } }
+    remaining - need
+}
+
+fn bounded_profile(program: Program, profile: Profile, budget: u64) -> ProfileReport fails { Issue } {
     let labels = function_labels(program.image)
     let meter = profile.meter
     if meter.functions.len() != labels.len() {
         fail Issue { at: 0, why: "function profile does not match the module" }
     }
+    let remaining = report_space(budget, 512 + 160 * meter.spans.len() + 144 * meter.edges.len(), 0)?
     let report = ProfileReport {
         summary: profile.report, depth: meter.max_depth, instructions: program.instructions,
         edges: meter.edges, spans: meter.spans
     }
     for i in 0u64..labels.len() {
         let tally = meter.functions[i]
+        let sig = signature(program.image, i)
+        remaining = report_space(remaining, 232 + labels[i].len() * 6 + signature_size(sig) * 12, 0)?
         let view = FunctionReport {
-            index: i, name: labels[i], signature: signature_text(signature(program.image, i)),
+            index: i, name: labels[i], signature: signature_text(sig),
             imported: i < program.image.foreign.len(), calls: tally.calls, own: tally.own, total: tally.total
         }
         if !view.imported {
@@ -49,7 +61,9 @@ fn profile_data(program: Program, profile: Profile) -> ProfileReport fails { Iss
                 let hits = tally.visits[pc]
                 if hits > 0 { report.visited += 1 }
                 let op = body.ops[pc]
-                view.code.push(InstructionReport { at: op.at, op: op_text(op), hits: hits })
+                let text = op_text(op)
+                remaining = report_space(remaining, 96 + text.len(), op.at)?
+                view.code.push(InstructionReport { at: op.at, op: text, hits: hits })
             }
         }
         report.functions.push(view)

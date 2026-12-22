@@ -53,3 +53,27 @@ test "a failed export never returns a profile with partial counters" {
     assert try { let _ = profile_call(code, "a", ["1"], 8)?; false }
         catch { Issue { why, .. } => why.contains("mismatch") }
 }
+
+test "the report expansion limit accounts for the complete instruction list" {
+    let code = nesting_program()?
+    let p = profile_call(code, "a", [], 10)?
+    let ordinary = profile_data(code, p)?
+    let tiny = try { let _ = bounded_profile(code, p, 1700)?; false }
+        catch { Issue { why, .. } => why.contains("report size") }
+    assert tiny
+    assert std.json.encode(bounded_profile(code, p, 5000)?) == std.json.encode(ordinary)
+}
+
+test "escape-heavy custom names consume the same conservative budget" {
+    let code = prepare(load(with_names([1,9,1,0,6,0,0,0,0,0,0]))?)?
+    let p = profile_call(code, "a", [], 2)?
+    let data = profile_data(code, p)?
+    let text = std.json.encode(data)
+    assert text.contains("\\u0000")
+    let plain = prepare(load(constant_module())?)?
+    let q = profile_call(plain, "a", [], 2)?
+    let _ = bounded_profile(plain, q, 1140)?
+    let short = try { let _ = bounded_profile(code, p, 1140)?; false }
+        catch { Issue { why, .. } => why.contains("report size") }
+    assert short
+}
