@@ -4,11 +4,13 @@ struct Frame {
     index: u64
     pc: u64 = 0
     base: u64
+    outer: u64
 }
 
 struct Machine {
     steps: u64 = 0
     frames: Vec<Frame> = []
+    labels: Vec<Label> = []
     stack: Vec<u64> = []
 }
 
@@ -26,7 +28,7 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
     let base = vm.stack.len() - sig.params.len()
     let slots = base + body.locals.len()
     if slots + body.peak > 262144 { fail Issue { at: at, why: "stack capacity exceeded" } }
-    vm.frames.push(Frame { index: index, base: base })
+    vm.frames.push(Frame { index: index, base: base, outer: vm.labels.len() })
     while vm.stack.len() < slots { vm.stack.push(0) }
 }
 
@@ -53,6 +55,7 @@ fn leave(program: Program, mut vm: Machine, frame: Frame) {
     let start = vm.stack.len() - n
     for i in 0u64..n { vm.stack[frame.base + i] = vm.stack[start + i] }
     vm.stack.truncate(frame.base + n)
+    vm.labels.truncate(frame.outer)
     let _ = vm.frames.pop()
 }
 
@@ -68,6 +71,11 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
         fail Issue { at: op.at, why: "unreachable executed" }
     } else if code == 1 {
         return
+    } else if opener(code) {
+        enter_block(program, mut vm, top, op)?
+    } else if code == 5 || (code == 11 && vm.labels.len() > frame.outer) {
+        let _ = vm.labels.pop()
+        if code == 5 { vm.frames[top].pc = op.end + 1 }
     } else if code == 11 || code == 15 {
         leave(program, mut vm, frame)
     } else if code == 16 {

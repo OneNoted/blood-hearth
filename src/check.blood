@@ -10,6 +10,10 @@ fn validate_op(image: Image, locals: Vec<Kind>, results: Vec<Kind>, mut state: T
         mark_dead(mut state)
     } else if code == 1 {
         return
+    } else if opener(code) {
+        open_types(image, mut state, op)?
+    } else if code == 5 || (code == 11 && state.outer.len() > 0) {
+        close_types(mut state, op)?
     } else if code == 11 {
         consume(mut state, op, results)?
         if state.stack.len() > state.floor { fail check_error(op, "extra operand at end of function") }

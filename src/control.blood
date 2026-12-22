@@ -1,0 +1,83 @@
+namespace hearth
+
+struct Surrounding {
+    op: Op
+    sig: Signature
+    floor: u64
+    dead: bool
+}
+
+fn block_signature(image: Image, op: Op) -> Signature fails { Issue } {
+    let empty: Vec<Kind> = []
+    let sig = match op.block {
+        .Empty => Signature { params: empty, results: empty },
+        .Value { kind } => Signature { params: empty, results: [kind] },
+        .Named { index } => {
+            if index >= image.types.len() { fail check_error(op, "invalid block type index $index") }
+            image.types[index]
+        },
+    }
+    for k in sig.params { require_integer(k, op.at)? }
+    for k in sig.results { require_integer(k, op.at)? }
+    sig
+}
+
+fn same_types(a: Vec<Kind>, b: Vec<Kind>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0u64..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+fn open_types(image: Image, mut state: Types, op: Op) fails { Issue } {
+    let sig = block_signature(image, op)?
+    if op.code == 4 {
+        let _ = expect_kind(mut state, op, Kind.I32)?
+        if op.other == 0 && !same_types(sig.params, sig.results) {
+            fail check_error(op, "implicit else must preserve the block parameters")
+        }
+    }
+    consume(mut state, op, sig.params)?
+    state.outer.push(Surrounding { op: op, sig: sig, floor: state.floor, dead: state.dead })
+    state.floor = state.stack.len()
+    state.dead = false
+    for kind in sig.params { state.stack.push(kind) }
+}
+
+fn close_types(mut state: Types, op: Op) fails { Issue } {
+    let outer = state.outer[state.outer.len() - 1]
+    consume(mut state, op, outer.sig.results)?
+    if state.stack.len() > state.floor { fail check_error(op, "extra operand at end of block") }
+    if op.code == 5 {
+        state.dead = false
+        for kind in outer.sig.params { state.stack.push(kind) }
+    } else {
+        let _ = state.outer.pop()
+        state.dead = outer.dead
+        state.floor = outer.floor
+        for kind in outer.sig.results { state.stack.push(kind) }
+    }
+}
+
+struct Label {
+    start: u64
+    end: u64
+    base: u64
+    repeat: bool
+    arity: u64
+}
+
+fn enter_block(program: Program, mut vm: Machine, top: u64, op: Op) fails { Issue } {
+    let condition = if op.code == 4 { operand(mut vm, op)? } else { 1u64 }
+    if condition == 0 && op.other == 0 {
+        vm.frames[top].pc = op.end + 1
+        return
+    }
+    let sig = block_signature(program.image, op)?
+    let repeat = op.code == 3
+    let arity = if repeat { sig.params.len() } else { sig.results.len() }
+    vm.labels.push(Label {
+        start: vm.frames[top].pc, end: op.end,
+        base: vm.stack.len() - sig.params.len(), repeat: repeat, arity: arity,
+    })
+    if condition == 0 { vm.frames[top].pc = op.other + 1 }
+}

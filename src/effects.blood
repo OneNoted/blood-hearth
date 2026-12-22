@@ -28,6 +28,7 @@ fn int_effect(op: Op) -> Effect fails { Issue } {
 }
 
 struct Types {
+    outer: Vec<Surrounding> = []
     stack: Vec<Kind> = []
     floor: u64 = 0
     dead: bool = false
