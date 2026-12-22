@@ -101,6 +101,8 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     } else if code == 36 {
         let value = operand(mut vm, op)?
         vm.globals[op.arg] = value
+    } else if access(code) {
+        memory_access(mut vm, op)?
     } else if code == 63 {
         vm.stack.push(vm.memory.len() / 65536)
     } else if code == 64 {

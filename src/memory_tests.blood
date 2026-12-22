@@ -38,3 +38,39 @@ test "missing memories and oversized data cannot silently pass" {
     assert problem(module_bytes([5,4,1,0,129,2])).contains("page budget")
     assert problem(module_bytes([5,3,1,0,0,7,5,1,1,109,2,1])).contains("memory export")
 }
+
+test "a store writes little-endian bytes at an unaligned base plus offset" {
+    let source = memory_module(1,1,[65,1,65,196,230,136,137,1,54,2,2,65,3,40,0,0])
+    let vm = run_export(prepare(load(source)?)?, "a", [], 10)?
+    assert vm.stack[0] == 0x11223344
+    assert vm.memory[2] == 0 && vm.memory[3] == 0x44
+    assert vm.memory[4] == 0x33 && vm.memory[5] == 0x22
+    assert vm.memory[6] == 0x11 && vm.memory[7] == 0
+}
+
+test "narrow stores truncate and narrow loads choose the sign" {
+    assert evaluate(memory_module(1,1,[65,0,66,127,60,0,8,65,8,44,0,0]),[])[0] == mask(32)
+    assert evaluate(memory_module(1,1,[65,0,65,127,59,1,1,65,0,47,1,1]),[])[0] == 65535
+    assert evaluate(memory_module(1,1,[65,0,66,127,62,2,0,65,0,52,2,0,66,127,81]),[])[0] == 1
+    assert evaluate(memory_module(1,1,[65,0,66,127,55,3,0,65,0,41,3,0,167]),[])[0] == mask(32)
+}
+
+test "bad alignment, wrong value type and missing address fail validation" {
+    assert problem(memory_module(1,1,[65,0,40,3,0])).contains("alignment")
+    assert problem(memory_module(1,1,[65,0,65,1,55,3,0,65,0])).contains("expected i64")
+    assert problem(memory_module(1,1,[40,0,0])).contains("underflow")
+    assert problem(expression([65,0,40,0,0])).contains("missing memory")
+}
+
+test "effective addresses never wrap and crossing writes are atomic" {
+    let source = memory_module(1,1,[65,127,40,0,1])
+    assert run_error(source, "a", [], 10).contains("memory access")
+    let store = memory_module(1,1,[65,255,255,3,65,127,59,1,0,65,0])
+    let p = prepare(load(store)?)?
+    let vm = start_export(p, "a", [])?
+    let trapped = try {
+        for i in 0..3 { step(p, mut vm, 10)? }
+        false
+    } catch { Issue { at, why } => why.contains("memory access") }
+    assert trapped && vm.memory[65535] == 0
+}

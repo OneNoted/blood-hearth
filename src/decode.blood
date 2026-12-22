@@ -6,6 +6,7 @@ struct Op {
     at: u64
     code: u8
     arg: u64 = 0
+    alignment: u64 = 0
     block: BlockType = .Empty
     other: u64 = 0
     end: u64 = 0
@@ -13,6 +14,7 @@ struct Op {
 }
 
 fn operation(code: u8) -> str {
+    if access(code) { return access_name(code) }
     if code >= 0x45 && code <= 0x5a {
         let names = ["eqz","eq","ne","lt_s","lt_u","gt_s","gt_u","le_s","le_u","ge_s","ge_u"]
         let prefix = if code < 0x50 { "i32" } else { "i64" }
@@ -53,6 +55,10 @@ fn decode(mut r: Reader) -> Op fails { Issue } {
         op.arg = natural(mut r)?
     }
     else if indexed(code) { op.arg = natural(mut r)? }
+    else if access(code) {
+        op.alignment = natural(mut r)?
+        op.arg = natural(mut r)?
+    }
     else if code == 63 || code == 64 {
         if byte(mut r)? != 0 { fail Issue { at: r.pos - 1, why: "invalid memory index" } }
     }
@@ -74,6 +80,7 @@ fn op_text(op: Op) -> str {
         for target in op.targets { text.push(" $target") }
         text.push(" default=${op.arg}")
     }
+    if access(op.code) { text.push(" offset=${op.arg} align_log2=${op.alignment}") }
     if indexed(op.code) { text.push(" ${op.arg}") }
     if op.code == 65 || op.code == 66 {
         let width = if op.code == 65 { 32u64 } else { 64u64 }
