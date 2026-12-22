@@ -30,7 +30,7 @@ fn operation(code: u8) -> str {
         0 => "unreachable", 1 => "nop",
         2 => "block", 3 => "loop", 4 => "if", 5 => "else", 11 => "end",
         12 => "br", 13 => "br_if", 14 => "br_table", 15 => "return",
-        16 => "call", 26 => "drop", 27 => "select",
+        16 => "call", 17 => "call_indirect", 26 => "drop", 27 => "select",
         32 => "local.get", 33 => "local.set", 34 => "local.tee",
         35 => "global.get", 36 => "global.set",
         63 => "memory.size", 64 => "memory.grow",
@@ -55,6 +55,10 @@ fn decode(mut r: Reader) -> Op fails { Issue } {
         let n = count(mut r)?
         for i in 0u64..n { op.targets.push(natural(mut r)?) }
         op.arg = natural(mut r)?
+    }
+    else if code == 17 {
+        op.arg = natural(mut r)?
+        op.other = natural(mut r)?
     }
     else if indexed(code) { op.arg = natural(mut r)? }
     else if access(code) {
@@ -88,6 +92,7 @@ fn op_text(op: Op) -> str {
         text.push(" default=${op.arg}")
     }
     if access(op.code) { text.push(" offset=${op.arg} align_log2=${op.alignment}") }
+    if op.code == 17 { text.push(" type=${op.arg} table=${op.other}") }
     if indexed(op.code) { text.push(" ${op.arg}") }
     if op.code == 65 || op.code == 66 {
         let width = if op.code == 65 { 32u64 } else { 64u64 }

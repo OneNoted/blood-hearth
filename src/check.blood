@@ -19,9 +19,8 @@ fn validate_op(image: Image, locals: Vec<Kind>, results: Vec<Kind>, mut state: T
     } else if code == 11 {
         consume(mut state, op, results)?
         if state.stack.len() > state.floor { fail check_error(op, "extra operand at end of function") }
-    } else if code == 16 {
-        if op.arg >= function_count(image) { fail check_error(op, "invalid function ${op.arg}") }
-        let target = signature(image, op.arg)
+    } else if code == 16 || code == 17 {
+        let target = call_type(image, mut state, op)?
         consume(mut state, op, target.params)?
         for k in target.results { state.stack.push(k) }
     } else if code == 26 {

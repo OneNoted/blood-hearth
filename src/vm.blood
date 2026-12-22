@@ -97,6 +97,10 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
         leave(program, mut vm, frame)
     } else if code == 16 {
         enter(program, mut vm, op.arg, op.at)?
+    } else if code == 17 {
+        let slot = operand(mut vm, op)?
+        let index = target_function(program.image, op, slot)?
+        enter(program, mut vm, index, op.at)?
     } else if code == 26 {
         let _ = operand(mut vm, op)?
     } else if code == 27 {
