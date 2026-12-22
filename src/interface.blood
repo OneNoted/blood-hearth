@@ -18,6 +18,7 @@ struct Image {
     ports: Vec<Port> = []
     foreign: Vec<u64> = []
     other: Vec<Section> = []
+    name_section: Option<Reader> = .None
     globals: Vec<Global> = []
     tables: Vec<Table> = []
     elements: Vec<Vec<Option<u64>>> = []
@@ -95,6 +96,9 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
                 image.functions.push(f)
             }
         } else {
+            if s.id == 0 && s.name == "name" && image.name_section is .None {
+                image.name_section = .Some { value: r }
+            }
             if s.id != 0 { image.other.push(s) }
             continue
         }
