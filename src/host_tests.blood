@@ -65,3 +65,41 @@ test "replay rejects port drift, argument drift and an invalid result width" {
     assert probe_error(["probe", "read", "-1", "5", "=>", "2"]).contains("results")
     assert probe_error([]).contains("probe")
 }
+
+test "one tape serves a re-export and an ordinary call without guest frames for imports" {
+    let program = link_replay(load(sensor_module())?)?
+    let rows = [
+        Request { name: "import", args: ["m", "f", "5", "=>", "-1"] },
+        Request { name: "import", args: ["m", "f", "8", "=>", "30"] }
+    ]
+    let vm = with_tape(program, rows)?
+    begin_export(program, mut vm, "x", [5])?
+    assert vm.stack == [4294967295]
+    assert vm.frames.len() == 0
+    begin_export(program, mut vm, "y", [8])?
+    resume(program, mut vm, 100)?
+    assert vm.stack == [31]
+    assert vm.tape.next == 2
+    assert vm.steps == 5
+}
+
+test "a failed exchange does not consume words or advance its row" {
+    let program = link_replay(load(sensor_module())?)?
+    let vm = with_tape(program, [Request { name: "import", args: ["m", "f", "9", "=>", "10"] }])?
+    vm.stack = [3, 5]
+    let refused = try { enter(program, mut vm, 0, 77)?; false } catch {
+        Issue { at, why } => at == 77 && why.contains("row 1"),
+    }
+    assert refused
+    assert vm.stack == [3, 5]
+    assert vm.tape.next == 0
+}
+
+test "an imported start function consumes the first row" {
+    let program = link_replay(load(module_bytes([1,4,1,96,0,0,2,7,1,1,109,1,102,0,0,8,1,0]))?)?
+    let row = Request { name: "import", args: ["m", "f", "=>"] }
+    let vm = with_tape(program, [row])?
+    assert vm.tape.next == 1
+    let bad = try { let _ = with_tape(program, [])?; "" } catch { Issue { why, .. } => why }
+    assert bad.contains("row 1")
+}

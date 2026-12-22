@@ -8,6 +8,7 @@ struct Frame {
 }
 
 struct Machine {
+    tape: Tape = Tape {}
     steps: u64 = 0
     frames: Vec<Frame> = []
     labels: Vec<Label> = []
@@ -30,7 +31,10 @@ fn exported(program: Program, name: str) -> u64 fails { Issue } {
 
 fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue } {
     if vm.frames.len() >= 512 { fail Issue { at: at, why: "call depth exceeded" } }
-    if index < program.image.foreign.len() { fail Issue { at: at, why: "unbound function import" } }
+    if index < program.image.foreign.len() {
+        host_call(program.image, mut vm, index, at)?
+        return
+    }
     let body = procedure_at(program, index)
     let sig = signature(program.image, index)
     let base = vm.stack.len() - sig.params.len()
@@ -41,7 +45,12 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
 }
 
 fn instantiate(program: Program) -> Machine fails { Issue } {
+    with_tape(program, [])
+}
+
+fn with_tape(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
     let vm = Machine {
+        tape: Tape { rows: rows },
         tables: program.image.tables, elements: program.image.elements,
         memory: program.image.memory.seed, segments: program.image.memory.segments
     }
