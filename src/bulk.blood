@@ -23,3 +23,32 @@ fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
     if action == 10 { first_memory(mut r)? }
     op
 }
+
+fn check_bulk(memory: Linear, mut state: Types, op: Op) fails { Issue } {
+    if op.action < 10 { fail check_error(op, "segment operations are unsupported") }
+    if !memory.present { fail check_error(op, "missing memory") }
+    for i in 0u64..3 { let _ = expect_kind(mut state, op, Kind.I32)? }
+}
+
+fn bulk_access(mut vm: Machine, op: Op) fails { Issue } {
+    let count = operand(mut vm, op)?
+    let source = operand(mut vm, op)?
+    let dest = operand(mut vm, op)?
+    if dest + count > vm.memory.len() || (op.action == 10 && source + count > vm.memory.len()) {
+        fail check_error(op, "memory access out of bounds")
+    }
+    if count > vm.bulk_left { fail check_error(op, "bulk memory budget exceeded") }
+    vm.bulk_left -= count
+    if count == 0 { return }
+    if op.action == 10 {
+        vm.memory.copy_within(dest, source, count)
+    } else {
+        vm.memory[dest] = (source & 255).to_u8()
+        let filled = 1u64
+        while filled < count {
+            let more = if filled < count - filled { filled } else { count - filled }
+            vm.memory.copy_within(dest + filled, dest, more)
+            filled += more
+        }
+    }
+}

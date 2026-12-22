@@ -35,7 +35,8 @@ struct Types {
 }
 
 fn check_error(op: Op, why: str) -> Issue {
-    Issue { at: op.at, why: "${operation(op.code)}: $why" }
+    let name = if op.code == 252 { bulk_name(op.action) } else { operation(op.code) }
+    Issue { at: op.at, why: "$name: $why" }
 }
 
 fn expect_kind(mut state: Types, op: Op, expected: Kind) -> Kind fails { Issue } {

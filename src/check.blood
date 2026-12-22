@@ -44,6 +44,8 @@ fn validate_op(image: Image, locals: Vec<Kind>, results: Vec<Kind>, mut state: T
             if !g.writable { fail check_error(op, "cannot set immutable global") }
             let _ = expect_kind(mut state, op, g.kind)?
         }
+    } else if code == 252 {
+        check_bulk(image.memory, mut state, op)?
     } else if access(code) {
         if !image.memory.present { fail check_error(op, "missing memory") }
         check_access(mut state, op)?

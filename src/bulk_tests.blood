@@ -27,3 +27,52 @@ test "bulk operations reject bad memories, unknown operations and truncated targ
         assert rejected
     }
 }
+
+test "memory.fill takes the low byte, then a rightward overlapping copy uses the original bytes" {
+    let source = memory_module(1,1,[
+        65,0,65,191,2,65,4,252,11,0,
+        65,1,65,17,58,0,0,
+        65,1,65,0,65,4,252,10,0,0,
+        65,0,40,0,0
+    ])
+    let machine = run_export(prepare(load(source)?)?, "a", [], 40)?
+    assert machine.stack[0] == 0x3f113f3f
+    assert machine.memory[4] == 63 && machine.memory[5] == 0
+}
+
+test "leftward copy and zero length ranges respect the end byte" {
+    let vm = Machine { memory: [1,2,3,4], stack: [0,1,3] }
+    let copy = Op { at: 6, code: 252, action: 10 }
+    bulk_access(mut vm, copy)?
+    assert vm.memory[0] == 2 && vm.memory[1] == 3 && vm.memory[2] == 4 && vm.memory[3] == 4
+    vm.stack = [4,4,0]
+    bulk_access(mut vm, copy)?
+    vm.stack = [4,5,0]
+    let rejected = try {
+        bulk_access(mut vm, copy)?
+        false
+    } catch { Issue { at, why } => at == 6 && why.contains("memory.copy") }
+    assert rejected
+}
+
+test "range errors and work limits leave memory unchanged" {
+    let vm = Machine { memory: [1,2,3,4], stack: [1,0,4] }
+    let fill = Op { at: 7, code: 252, action: 11 }
+    let rejected = try {
+        bulk_access(mut vm, fill)?
+        false
+    } catch { Issue { at, why } => why.contains("out of bounds") }
+    assert rejected && vm.memory[1] == 2
+    vm.stack = [1,255,1]
+    vm.bulk_left = 0
+    let limited = try {
+        bulk_access(mut vm, fill)?
+        false
+    } catch { Issue { at, why } => why.contains("budget") }
+    assert limited && vm.memory[1] == 2
+}
+
+test "the checker reports bulk operations and operand types" {
+    assert problem(expression([252,11,0,65,0])).contains("memory.fill: missing memory")
+    assert problem(memory_module(1,1,[65,0,66,2,65,1,252,10,0,0,65,0])).contains("memory.copy: expected i32")
+}

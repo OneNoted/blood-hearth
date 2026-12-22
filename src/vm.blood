@@ -14,6 +14,7 @@ struct Machine {
     stack: Vec<u64> = []
     globals: Vec<u64> = []
     memory: Vec<u8> = []
+    bulk_left: u64 = 67108864
 }
 
 fn exported(program: Program, name: str) -> u64 fails { Issue } {
@@ -101,6 +102,8 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     } else if code == 36 {
         let value = operand(mut vm, op)?
         vm.globals[op.arg] = value
+    } else if code == 252 {
+        bulk_access(mut vm, op)?
     } else if access(code) {
         memory_access(mut vm, op)?
     } else if code == 63 {
