@@ -21,3 +21,6 @@ run = ["python3 tests/check.py", "python3 tests/execute.py", "python3 tests/inte
 
 [tasks.compiler]
 run = "python3 tests/compiler.py"
+
+[tasks.test-memory]
+run = "python3 tests/memory.py"
