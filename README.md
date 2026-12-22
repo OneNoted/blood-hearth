@@ -34,6 +34,14 @@ mise run run -- cases examples/scale.wasm examples/scale.json
 
 The first conversion returns -40. The second call takes 22 steps, visits both routines and returns 2. Look at the operands before the subtraction at byte 81. The last command prints one JSON record per request, including an out-of-range input and the successful call after it. [The execution guide](docs/releases/v0.2.0.md) covers the register display, arguments and budgets.
 
+## Share memory between calls
+
+```sh
+mise run run -- session examples/logger.wasm examples/logger.json
+```
+
+The logger keeps four signed sensor readings. A simulated interrupt traps halfway through the session. The next call reads the sample written just before the trap. [Follow the logger](docs/releases/v0.5.0.md) to compare a shared session with isolated calls and inspect its startup routine.
+
 ## Follow control flow
 
 ```sh
