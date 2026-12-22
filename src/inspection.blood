@@ -33,3 +33,25 @@ fn embed_report(data: Inspection, template: str) -> str fails { Issue } {
     out.push(parts[1])
     out
 }
+
+fn inspection_page(data: Inspection, template: str, sheet: str, script: str) -> str fails { Issue } {
+    if template.split("@@SHEET@@").len() != 2 || template.split("@@SCRIPT@@").len() != 2 {
+        fail Issue { at: 0, why: "incomplete inspector template" }
+    }
+    let page = template.replace("@@SHEET@@", sheet).replace("@@SCRIPT@@", script)
+    embed_report(data, page)
+}
+
+fn offline_report(args: Vec<str>) -> str needs { std.sys.Fs } fails { Issue, std.sys.IoError } {
+    let image = load(std.sys.Fs.read(args[1])?)?
+    let data = if args[0] == "report" {
+        let rows = requests(std.sys.Fs.read_text(args[2])?)?
+        inspect_replay(link_replay(image)?, rows)?
+    } else {
+        inspect_call(prepare(image)?, args[2], args[3..args.len()])?
+    }
+    let template = std.sys.Fs.read_text("web/inspect.html")?
+    let sheet = std.sys.Fs.read_text("web/inspect.css")?
+    let script = std.sys.Fs.read_text("web/inspect.js")?
+    inspection_page(data, template, sheet, script)
+}

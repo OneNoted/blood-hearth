@@ -64,3 +64,16 @@ test "empty or ambiguous template markers produce a clear diagnostic" {
         assert rejected
     }
 }
+
+test "assemble scripts and CSS before inserting guest-controlled labels" {
+    let source = prepare(load(constant_module())?)?
+    let data = inspect_call(source, "a", [])?
+    data.profile.functions[0].name = "@@SCRIPT@@"
+    let page = inspection_page(data, "@@SHEET@@|@@HEARTH@@|@@SCRIPT@@", "style", "code")?
+    assert page.starts_with("style|{")
+    assert page.ends_with("}|code")
+    assert page.contains("@@SCRIPT@@")
+    let broken = try { let _ = inspection_page(data, "@@HEARTH@@", "", "")?; false }
+        catch { Issue { why, .. } => why.contains("template") }
+    assert broken
+}

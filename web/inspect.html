@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Hearth · Execution profile</title>
+<style>@@SHEET@@</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg aria-hidden="true" width="31" height="28" viewBox="0 0 31 28"><rect width="31" height="7" rx="1.5" fill="#1166ab"/><rect x="4" y="10" width="19" height="7" rx="1.5" fill="#0d807d"/><rect x="14" y="20" width="13" height="7" rx="1.5" fill="#7351b8"/></svg>Hearth</div>
+  <span class="subtitle">WebAssembly profiler</span>
+  <button id="guide" type="button" aria-label="How to read this profile">Guide</button>
+  <button id="save" type="button"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Save JSON</button>
+</header>
+<main>
+<section class="instrument" aria-labelledby="heading">
+  <div class="caption">
+    <div><h1 id="heading"></h1><p id="stat"></p></div>
+    <div class="group" id="zoom"><button id="reset">Full run</button><button id="parent">Caller</button><button id="inward">Zoom to call</button></div>
+  </div>
+  <div id="plot">
+    <canvas id="chart" role="img" aria-label="Execution intervals. Each row is a call depth. Use the call list or step controls to navigate."></canvas>
+    <div id="tooltip" hidden></div>
+  </div>
+  <div class="transport">
+    <div class="group"><button id="prev" aria-label="Previous instruction" title="Previous instruction (left arrow)">◀</button><button id="next" aria-label="Next instruction" title="Next instruction (right arrow)">▶</button></div>
+    <label for="scrub" id="step"></label>
+    <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Instruction">
+    <output id="current" for="scrub"></output>
+  </div>
+</section>
+<div class="workbench">
+  <section id="navigator" aria-label="Profile navigation">
+    <div class="tabs">
+      <button id="calls" aria-pressed="true">Calls</button>
+      <button id="functions" aria-pressed="false">Functions</button>
+    </div>
+    <label><input id="search" type="search" placeholder="Find a function" aria-label="Find a function" autocomplete="off"></label>
+    <div class="line"><span id="nav-title"></span><span id="units"></span></div>
+    <div id="rows"></div>
+    <div class="pager"><button id="earlier">Previous</button><span id="range"></span><button id="later">Next</button></div>
+  </section>
+  <section id="assembly" aria-labelledby="subject">
+    <div class="caption">
+      <div><h2 id="subject"></h2><p id="signature"></p></div>
+      <button id="cold" aria-pressed="false">Unvisited only</button>
+    </div>
+    <p id="usage"></p>
+    <div id="code" tabindex="0" aria-label="Instruction list">
+      <div class="op cols"><span>Byte</span><span>Instruction</span><span>Hits</span><span>Visits</span></div>
+      <div id="body"></div>
+    </div>
+    <div class="pager"><button id="backcode">Previous</button><span id="coderange"></span><button id="morecode">Next</button></div>
+  </section>
+</div>
+</main>
+<dialog id="help">
+  <h2>Read a run</h2>
+  <p>Each column is a guest instruction. A bar spans one call, with the work it delegated directly below. A gold tick marks a device call, which takes no guest instructions.</p>
+  <p>Select a bar to inspect its own instructions. Zoom to follow a short call. Use Caller to go up a level or Full run to restore the complete timeline.</p>
+  <p>Left and right step through execution. Select a byte to jump to its next visit. The Functions tab counts visits across the entire run, including calls outside the current zoom.</p>
+  <p>This file contains the decoded instructions and their execution order. It excludes argument values and memory contents.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script id="data" type="application/json">@@HEARTH@@</script>
+<script>@@SCRIPT@@</script>
+</body>
+</html>
