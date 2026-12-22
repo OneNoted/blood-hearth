@@ -21,7 +21,9 @@ fn declarations(source: Image) -> Image fails { Issue } {
     let image = source
     for s in source.other {
         let r = s.body
-        if s.id == 5 {
+        if s.id == 4 {
+            image.tables = read_tables(mut r)?
+        } else if s.id == 5 {
             image.memory = read_memory(mut r)?
         } else if s.id == 8 {
             let at = r.pos

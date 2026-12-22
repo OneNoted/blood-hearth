@@ -19,6 +19,7 @@ struct Image {
     foreign: Vec<u64> = []
     other: Vec<Section> = []
     globals: Vec<Global> = []
+    tables: Vec<Table> = []
     memory: Linear = Linear {}
     start: Option<u64> = .None
 }

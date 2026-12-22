@@ -1,0 +1,26 @@
+namespace hearth
+
+struct Table {
+    slots: Vec<Option<u64>> = []
+    maximum: u64
+}
+
+fn read_tables(mut r: Reader) -> Vec<Table> fails { Issue } {
+    let n = count(mut r)?
+    if n > 256 { fail Issue { at: r.pos, why: "too many tables" } }
+    let tables: Vec<Table> = []
+    let available = 65536u64
+    for i in 0u64..n {
+        let at = r.pos
+        if read_kind(mut r)? != Kind.FuncRef { fail Issue { at: at, why: "table requires funcref" } }
+        let size = limits(mut r, false)?
+        if size.low > available { fail Issue { at: at, why: "too many initial table slots" } }
+        available -= size.low
+        let maximum = match size.high { .Some { value } => value, .None => 4294967295u64 }
+        let table = Table { maximum: maximum }
+        let empty: Option<u64> = .None
+        table.slots.resize(size.low, empty)
+        tables.push(table)
+    }
+    tables
+}

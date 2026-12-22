@@ -70,6 +70,10 @@ fn prepare(source: Image) -> Program fails { Issue } {
     let image = declarations(source)?
     if image.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
     for entry in image.exports {
+        if entry.kind == 1 {
+            if entry.index >= image.tables.len() { fail Issue { at: 0, why: "invalid table export" } }
+            continue
+        }
         if entry.kind == 2 {
             if !image.memory.present || entry.index != 0 { fail Issue { at: 0, why: "invalid memory export" } }
             continue

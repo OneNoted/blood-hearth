@@ -68,7 +68,7 @@ test "declared locals extend parameters and call results stay in order" {
     assert problem(source).contains("call: expected i64")
 }
 
-test "unsupported sections cannot slip through check" {
-    assert problem(module_bytes([4,4,1,112,0,1])).contains("table")
+test "unsupported table types and absent memories fail validation" {
+    assert problem(module_bytes([4,4,1,111,0,1])).contains("table")
     assert problem(module_bytes([7,5,1,1,109,2,0])).contains("memory export")
 }
