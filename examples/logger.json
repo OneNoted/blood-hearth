@@ -1,0 +1,14 @@
+[
+  ["count"],
+  ["push", "13"],
+  ["push", "-5"],
+  ["push", "19"],
+  ["push", "1"],
+  ["mean"],
+  ["interrupt", "-7"],
+  ["at", "0"],
+  ["mean"],
+  ["stamp"],
+  ["clear"],
+  ["count"]
+]
