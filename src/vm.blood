@@ -69,7 +69,7 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     vm.frames[top].pc += 1
     let code = op.code
     if code == 0 {
-        fail Issue { at: op.at, why: "unreachable executed" }
+        fail Issue { at: op.at, why: trapped(program, vm) }
     } else if code == 1 {
         return
     } else if code >= 12 && code <= 14 {

@@ -1,0 +1,28 @@
+namespace hearth
+
+fn trap_text(bytes: Vec<u8>, at: u64) -> str {
+    if at == 0 || at >= bytes.len() { return "" }
+    let end = at
+    while end < bytes.len() && end - at <= 256 {
+        if bytes[end] == 0 {
+            let value = bytes[at..end]
+            return std.text.from_utf8_slice(value.view_of()) ?? ""
+        }
+        end += 1
+    }
+    ""
+}
+
+fn trapped(program: Program, vm: Machine) -> str {
+    let fallback = "unreachable executed"
+    for entry in program.image.exports {
+        if entry.kind != 0 || entry.name != "__blood_last_trap_ptr" { continue }
+        let sig = signature(program.image, entry.index)
+        if sig.params.len() != 0 || sig.results.len() != 1 || sig.results[0] != Kind.I32 { return fallback }
+        let ops = program.code[entry.index].ops
+        if ops.len() != 2 || ops[0].code != 35 || ops[1].code != 11 { return fallback }
+        let text = trap_text(vm.memory, vm.globals[ops[0].arg])
+        if text.len() != 0 { return "$fallback: ${std.json.encode(text)}" }
+    }
+    fallback
+}

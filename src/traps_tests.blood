@@ -1,0 +1,44 @@
+namespace hearth
+
+fn diagnostic_module() -> Vec<u8> {
+    let source = module_bytes([
+        1,8,2,96,0,1,127,96,0,0,
+        3,3,2,0,1,5,3,1,0,1,6,6,1,127,1,65,0,11,
+        7,29,2,21
+    ])
+    for i in 0u64..21 { source.push("__blood_last_trap_ptr".byte(i)) }
+    for b in [0u8,0,1,97,0,1,10,14,2,4,0,35,0,11,7,0,65,2,36,0,0,11,
+              11,12,1,0,65,2,11,6,98,97,100,10,33,0] { source.push(b) }
+    source
+}
+
+test "a generated getter contributes a quoted diagnostic at the original trap" {
+    let source = diagnostic_module()
+    let message = run_error(source, "a", [], 3)
+    assert message.contains("unreachable executed")
+    assert message.contains("\"bad\\n!\"")
+    let answers = collect_cases(prepare(load(source)?)?, [Request { name: "a", args: [] }], 3)?
+    assert answers[0].contains("\"steps\":3")
+    assert !answers[0].contains("\n")
+}
+
+test "the message reader ignores a null pointer, invalid UTF-8 and unterminated strings" {
+    let bytes: Vec<u8> = [0,120,0,255,0,99]
+    assert trap_text(bytes,0) == ""
+    assert trap_text(bytes,1) == "x"
+    assert trap_text(bytes,3) == ""
+    assert trap_text(bytes,5) == ""
+    assert trap_text(bytes,mask(64)) == ""
+    bytes.resize(400, 97u8)
+    bytes.push(0)
+    assert trap_text(bytes,5) == ""
+}
+
+test "an exported function with a nontrivial body is not called for a diagnostic" {
+    let source = diagnostic_module()
+    let p = prepare(load(source)?)?
+    let offset = p.code[0].ops[0].at
+    source[offset] = 65
+    source[offset + 1] = 2
+    assert !run_error(source, "a", [], 3).contains("bad")
+}
