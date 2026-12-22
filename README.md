@@ -43,6 +43,12 @@ mise run run -- trace examples/interchange.wasm load 3
 
 Two routes leave the interchange every eight and twelve minutes. The first command counts 563 seats and three simultaneous departures in one hour. Follow the [interchange exercise](docs/releases/v0.3.0.md) to see how it combines recursion, loops, a branch table and functions that return multiple values.
 
+## Check a compiler
+
+Run `mise run run -- run examples/level.wasm measure 3 12 9` to execute a sensor sampler compiled by Clang. It returns 102. Use `trace` in place of the second `run` to see the memory reads and writes.
+
+With Python and Node, `mise run compiler` reproduces three differences between native Blood and the pinned Transfusion WebAssembly backend. [The compiler exercise](docs/releases/v0.4.0.md) shows how to compare a second compiler, inspect a trap and check the sampler against an independent calculation.
+
 ## Trace the binary layout
 
 ```sh
@@ -55,7 +61,7 @@ The section table separates each section's starting offset from its payload offs
 
 ## Coverage
 
-Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct calls and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and direct calls. It checks every body, even if the entry point never calls it.
+Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct calls, memory operations and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and direct calls. It checks every body, even if the entry point never calls it.
 
 Inputs are read into memory. The directory accepts up to 16 MiB and 65,536 sections. Interface vectors are limited to 65,536 elements. A function can declare 65,536 local slots, with a combined module budget of 262,144 local slots and a separate 262,144 signature elements across imported, defined and exported functions.
 
