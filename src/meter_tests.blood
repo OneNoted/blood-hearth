@@ -29,3 +29,38 @@ test "ordinary execution allocates no per-instruction counters" {
     assert vm.meter.functions.len() == 0
     assert vm.steps == 8
 }
+
+test "intervals include import calls that consume no instruction" {
+    let code = link_replay(load(sensor_module())?)?
+    let result = profile_replay(code, sensor_session(), 5)?
+    assert result.report.calls == 2 && result.report.steps == 5
+    assert result.meter.functions[0].calls == 2
+    assert result.meter.functions[0].total == 0
+    assert result.meter.functions[1].own == 5
+    let spans = result.meter.spans
+    assert spans.len() == 2
+    assert spans[0].row == 1 && spans[0].index == 1
+    assert spans[0].start == 0 && spans[0].stop == 5 && spans[0].imports == 1
+    assert spans[1].row == 4 && spans[1].index == 0
+    assert spans[1].start == 5 && spans[1].stop == 5 && spans[1].imports == 1
+}
+
+test "initialization receives row zero before the first external call" {
+    let code = prepare(load(seeded_module())?)?
+    let rows = requests("[[\"call\",\"a\"],[\"return\",\"41\"]]")?
+    let result = profile_replay(code, rows, 5)?
+    assert result.meter.spans.len() == 2
+    assert result.meter.spans[0].row == 0 && result.meter.spans[0].stop == 3
+    assert result.meter.spans[1].row == 1 && result.meter.spans[1].start == 3
+    assert result.meter.spans[1].stop == result.report.steps
+}
+
+test "do not return a profile for an invalid recording" {
+    let rows = sensor_session()
+    rows[2].args = ["0"]
+    let failed = try {
+        let _ = profile_replay(link_replay(load(sensor_module())?)?, rows, 5)?
+        false
+    } catch { Issue { why, .. } => why.contains("row 3: result") }
+    assert failed
+}

@@ -7,7 +7,12 @@ struct Tally {
     visits: Vec<u64> = []
 }
 
+struct Interval { row: u64, index: u64, start: u64, stop: u64, imports: u64 }
+
+struct Profile { report: Report, meter: Meter }
+
 struct Meter {
+    spans: Vec<Interval> = []
     functions: Vec<Tally> = []
     max_depth: u64 = 0
 }
