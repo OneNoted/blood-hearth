@@ -17,7 +17,7 @@ run = "transfusion test"
 run = "transfusion run --"
 
 [tasks.oracle]
-run = ["python3 tests/check.py", "python3 tests/execute.py", "python3 tests/interchange.py", "python3 tests/session.py"]
+run = ["python3 tests/check.py", "python3 tests/execute.py", "python3 tests/interchange.py", "python3 tests/session.py", "python3 tests/dispatch.py"]
 
 [tasks.compiler]
 run = "python3 tests/compiler.py"
