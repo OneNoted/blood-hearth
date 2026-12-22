@@ -1,0 +1,8 @@
+namespace stride
+
+fn second(pair: [i32]) -> i32 { pair[1] }
+
+@export("start")
+fn start() -> i32 { second([1, 2]) }
+
+test "the second item sits one i32 past the first" { assert start() == 2 }

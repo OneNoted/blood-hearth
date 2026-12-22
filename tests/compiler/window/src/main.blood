@@ -1,0 +1,13 @@
+namespace window
+
+@export("start")
+fn start(stop: u64) -> u64 {
+    let marks = [10, 20, 30]
+    let window = marks[0..stop]
+    window.len()
+}
+
+test "zero length and full length are legal" {
+    assert start(0) == 0
+    assert start(3) == 3
+}
