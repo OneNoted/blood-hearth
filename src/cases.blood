@@ -1,0 +1,66 @@
+namespace hearth
+
+struct Request { name: str, args: Vec<str> }
+struct Answer { line: str, steps: u64 }
+
+fn request_list(value: std.json.Value) -> Vec<std.json.Value> fails { Issue } {
+    match value {
+        .List(items) => items,
+        _ => fail Issue { at: 0, why: "expected a JSON array" },
+    }
+}
+
+fn requests(text: str) -> Vec<Request> fails { Issue } {
+    if text.len() > 4194304 { fail Issue { at: 0, why: "case file exceeds 4 MiB" } }
+    let root = try { std.json.decode<std.json.Value>(text)? } catch {
+        std.json.Bad { at: offset, message, .. } => { fail Issue { at: offset, why: message } },
+    }
+    let list = request_list(root)?
+    if list.len() > 16384 { fail Issue { at: 0, why: "too many cases" } }
+    let calls: Vec<Request> = []
+    for row in list {
+        let fields = request_list(row)?
+        if fields.len() == 0 { fail Issue { at: 0, why: "missing function name" } }
+        let words: Vec<str> = []
+        for field in fields {
+            match field {
+                .Str(s) => words.push(s),
+                _ => fail Issue { at: 0, why: "case fields must be strings" },
+            }
+        }
+        calls.push(Request { name: words[0], args: words[1..words.len()] })
+    }
+    calls
+}
+
+fn run_case(program: Program, job: Request, budget: u64) -> Answer {
+    let vm = Machine {}
+    let line = try {
+        let sig = signature(program.image, exported(program, job.name)?)
+        vm = start_export(program, job.name, arguments(sig, job.args)?)?
+        while vm.frames.len() > 0 { step(program, mut vm, budget)? }
+        let result = std.json.encode(result_text(sig.results, vm.stack))
+        "{\"result\":$result,\"steps\":${vm.steps}}"
+    } catch {
+        Issue { at, why } => {
+            let message = std.json.encode(why)
+            "{\"error\":$message,\"at\":$at,\"steps\":${vm.steps}}"
+        },
+    }
+    Answer { line: line, steps: vm.steps }
+}
+
+fn collect_cases(program: Program, jobs: Vec<Request>, budget: u64) -> Vec<str> fails { Issue } {
+    let left = budget
+    let out: Vec<str> = []
+    let size = 0u64
+    for job in jobs {
+        let amount = if left > 1000000 { 1000000u64 } else { left }
+        let answer = run_case(program, job, amount)
+        left -= answer.steps
+        size += answer.line.len() + 1
+        if size > 8388608 { fail Issue { at: 0, why: "case results exceed 8 MiB" } }
+        out.push(answer.line)
+    }
+    out
+}

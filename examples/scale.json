@@ -1,0 +1,6 @@
+[
+  ["fahrenheit", "-40"],
+  ["distance", "-1", "1"],
+  ["fahrenheit", "0x100000000"],
+  ["fahrenheit", "100"]
+]
