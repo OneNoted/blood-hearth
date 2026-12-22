@@ -1,15 +1,17 @@
 namespace hearth
 
 fn usage() -> str {
-    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file"
+    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file\n  session FILE JSON  call exports on one shared instance"
 }
 
 fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0 }
-    if args.len() == 3 && args[0] == "cases" {
+    if args.len() == 3 && (args[0] == "cases" || args[0] == "session") {
         let jobs = requests(std.sys.Fs.read_text(args[2])?)?
         let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        for line in collect_cases(program, jobs, 4000000)? { std.sys.Stdio.println(line) }
+        let answers = if args[0] == "session" { session(program, jobs, 4000000)? }
+            else { collect_cases(program, jobs, 4000000)? }
+        for line in answers { std.sys.Stdio.println(line) }
         return 0
     }
     if args.len() >= 3 && (args[0] == "run" || args[0] == "trace") {

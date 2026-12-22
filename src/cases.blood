@@ -33,18 +33,23 @@ fn requests(text: str) -> Vec<Request> fails { Issue } {
     calls
 }
 
-fn run_case(program: Program, job: Request, budget: u64) -> Answer {
-    let vm = Machine {}
+fn invoke(program: Program, mut vm: Machine, job: Request, budget: u64, fresh: bool) -> Answer {
+    vm.steps = 0
     let line = try {
         let sig = signature(program.image, exported(program, job.name)?)
-        vm = instantiate(program)?
-        resume(program, mut vm, budget)?
+        if fresh {
+            vm = instantiate(program)?
+            resume(program, mut vm, budget)?
+        }
         begin_export(program, mut vm, job.name, arguments(sig, job.args)?)?
         resume(program, mut vm, budget)?
         let result = std.json.encode(result_text(sig.results, vm.stack))
         "{\"result\":$result,\"steps\":${vm.steps}}"
     } catch {
         Issue { at, why } => {
+            vm.frames = []
+            vm.labels = []
+            vm.stack = []
             let message = std.json.encode(why)
             "{\"error\":$message,\"at\":$at,\"steps\":${vm.steps}}"
         },
@@ -53,12 +58,26 @@ fn run_case(program: Program, job: Request, budget: u64) -> Answer {
 }
 
 fn collect_cases(program: Program, jobs: Vec<Request>, budget: u64) -> Vec<str> fails { Issue } {
+    series(program, jobs, budget, false)
+}
+
+fn session(program: Program, jobs: Vec<Request>, budget: u64) -> Vec<str> fails { Issue } {
+    series(program, jobs, budget, true)
+}
+
+fn series(program: Program, jobs: Vec<Request>, budget: u64, persistent: bool) -> Vec<str> fails { Issue } {
     let left = budget
+    let vm = Machine {}
+    if persistent {
+        vm = instantiate(program)?
+        resume(program, mut vm, if left > 1000000 { 1000000u64 } else { left })?
+        left -= vm.steps
+    }
     let out: Vec<str> = []
     let size = 0u64
     for job in jobs {
         let amount = if left > 1000000 { 1000000u64 } else { left }
-        let answer = run_case(program, job, amount)
+        let answer = invoke(program, mut vm, job, amount, !persistent)
         left -= answer.steps
         size += answer.line.len() + 1
         if size > 8388608 { fail Issue { at: 0, why: "case results exceed 8 MiB" } }

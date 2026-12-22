@@ -1,0 +1,52 @@
+namespace hearth
+
+fn counter_module() -> Vec<u8> {
+    module_bytes([
+        1,8,2,96,0,0,96,0,1,127,
+        3,5,4,0,1,1,1,
+        6,6,1,127,1,65,0,11,
+        7,13,3,1,97,0,1,1,98,0,2,1,99,0,3,
+        8,1,0,
+        10,34,4,
+        6,0,65,41,36,0,11,
+        11,0,35,0,65,1,106,36,0,35,0,11,
+        8,0,65,9,36,0,0,1,11,
+        4,0,35,0,11
+    ])
+}
+
+test "one session keeps the writes from completed and trapped calls" {
+    let source = prepare(load(counter_module())?)?
+    let jobs = requests("[[\"a\"],[\"a\"],[\"b\"],[\"c\"],[\"bad\"],[\"c\"],[\"a\"]]")?
+    let answers = session(source, jobs, 100)?
+    assert answers.len() == 7
+    assert answers[0] == "{\"result\":\"42\",\"steps\":6}"
+    assert answers[1] == "{\"result\":\"43\",\"steps\":6}"
+    assert answers[2].contains("unreachable executed")
+    assert answers[3] == "{\"result\":\"9\",\"steps\":2}"
+    assert answers[4].contains("unknown export")
+    assert answers[5] == answers[3]
+    assert answers[6].contains("\"10\"")
+    let fresh = collect_cases(source, jobs, 100)?
+    assert fresh[0] == fresh[1] && fresh[0].contains("\"steps\":9")
+    assert fresh[3].contains("\"41\"")
+}
+
+test "startup consumes the shared budget once" {
+    let jobs = requests("[[\"a\"],[\"a\"],[\"a\"]]")?
+    let answers = session(prepare(load(seeded_module())?)?, jobs, 6)?
+    assert answers[0].contains("\"41\"")
+    assert answers[1].contains("instruction limit exceeded") && answers[1].contains("\"steps\":1")
+    assert answers[2].contains("\"steps\":0")
+}
+
+test "a failed start prevents the whole session" {
+    let source = seeded_module()
+    source[46] = 0
+    source[47] = 1
+    let trapped = try {
+        let _ = session(prepare(load(source)?)?, requests("[[\"a\"]]")?, 20)?
+        false
+    } catch { Issue { at, why } => at == 46 && why.contains("unreachable executed") }
+    assert trapped
+}

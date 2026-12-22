@@ -33,7 +33,7 @@ test "a trap in the start function is charged even when the export is never call
     source[46] = 0
     source[47] = 1
     let program = prepare(load(source)?)?
-    let answer = run_case(program,Request { name: "a", args: [] },10)
-    assert answer.steps == 1
-    assert answer.line.contains("unreachable executed")
+    let answers = collect_cases(program, [Request { name: "a", args: [] }], 10)?
+    assert answers[0].contains("\"steps\":1")
+    assert answers[0].contains("unreachable executed")
 }
