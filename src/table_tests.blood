@@ -93,3 +93,30 @@ test "validate indirect calls before execution even when the chosen slot is null
     source[source.len() - 8] = 66
     assert problem(source).contains("expected i32")
 }
+
+test "active expression entries may replace a function with null" {
+    let source = element_image([
+        2,0,65,0,11,1,1,
+        4,65,0,11,3,208,112,11,210,0,11,210,1,11
+    ])
+    let p = prepare(load(source)?)?
+    assert placed(p.image.tables[0].slots[0]) == 999
+    assert placed(p.image.tables[0].slots[1]) == 0
+    assert placed(p.image.tables[0].slots[2]) == 1
+}
+
+test "passive and numbered table segments retain nulls and require funcref" {
+    let source = element_image([
+        2,5,112,2,210,1,11,208,112,11,
+        6,1,65,0,11,112,1,210,0,11
+    ])
+    let p = prepare(load(source)?)?
+    assert placed(p.image.tables[1].slots[0]) == 0
+    assert placed(p.image.elements[0][0]) == 1
+    assert placed(p.image.elements[0][1]) == 999
+    assert problem(element_image([1,5,111,0])).contains("element kind")
+    assert problem(element_image([1,7,112,1,208,111,11])).contains("funcref")
+    assert problem(element_image([1,5,112,1,210,0,1,11])).contains("must end")
+    assert problem(element_image([1,7,112,1,210,3,11])).contains("element function")
+    assert problem(element_image([1,5,112,1,65,0,11])).contains("element expression")
+}
