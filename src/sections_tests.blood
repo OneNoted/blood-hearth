@@ -1,0 +1,45 @@
+namespace hearth
+
+fn module_bytes(payload: Vec<u8>) -> Vec<u8> {
+    let code: Vec<u8> = [0,97,115,109,1,0,0,0]
+    for b in payload { code.push(b) }
+    code
+}
+
+fn rejects(bytes: Vec<u8>, offset: u64) -> bool {
+    try {
+        let _ = sections(bytes)?
+        false
+    } catch { Issue { at, why } => at == offset && why.len() > 0 }
+}
+
+test "empty module and a custom section before and after the type vector" {
+    assert sections(module_bytes([]))?.len() == 0
+    let spans = sections(module_bytes([0,2,1,97,1,1,0,0,1,0]))?
+    assert spans.len() == 3
+    assert spans[0].name == "a"
+    assert spans[1].at == 12 && spans[1].body.pos == 14 && spans[1].body.end == 15
+    assert spans[2].name == ""
+}
+
+test "data count precedes code despite its larger section number" {
+    assert sections(module_bytes([12,1,0,10,1,0,11,1,0]))?.len() == 3
+    assert rejects(module_bytes([10,1,0,12,1,0]), 11)
+    assert rejects(module_bytes([1,1,0,0,1,0,1,1,0]), 14)
+    assert rejects(module_bytes([14,0]), 8)
+}
+
+test "wrong header and short bodies report exact offsets" {
+    assert rejects([0,97,115], 3)
+    assert rejects([0,97,115,109,2,0,0,0], 4)
+    assert rejects(module_bytes([1,3,0]), 10)
+    assert rejects(module_bytes([0,2,2,65,1,1,0]), 11)
+    assert rejects(module_bytes([0,2,1,255]), 11)
+}
+
+test "padded lengths are valid until the u32 width is exceeded" {
+    assert sections(module_bytes([1,129,128,128,128,0,0]))?.len() == 1
+    assert rejects(module_bytes([1,128]), 10)
+    assert rejects(module_bytes([1,128,128,128,128,16]), 13)
+    assert rejects(module_bytes([1,128,128,128,128,128,0]), 13)
+}
