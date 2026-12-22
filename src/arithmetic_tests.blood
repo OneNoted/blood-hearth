@@ -38,3 +38,46 @@ test "all division and remainder opcodes reject zero" {
         assert math_error(code, 1, 0) == "205 division by zero"
     }
 }
+
+fn single(code: u8, value: u64) -> u64 fails { Issue } {
+    unary(Op { at: 33, code: code }, value)?
+}
+
+test "select signed or unsigned ordering without losing the high bit" {
+    assert calc(0x48, 0xffffffff, 2)? == 1
+    assert calc(0x49, 0xffffffff, 2)? == 0
+    assert calc(0x58, mask(64), mask(64))? == 1
+    assert calc(0x59, mask(64), 0)? == 0
+    assert calc(0x5a, mask(64), 0)? == 1
+    assert single(0x50, 0)? == 1
+    assert single(0x45, 99)? == 0
+}
+
+test "shift distances reduce modulo the operand width" {
+    assert calc(0x74, 3, 32)? == 3
+    assert calc(0x75, 0x80000000, 33)? == 0xc0000000
+    assert calc(0x76, 0x80000000, 1)? == 0x40000000
+    assert calc(0x77, 0x80000002, 33)? == 5
+    assert calc(0x8a, 1, 65)? == 0x8000000000000000
+    assert calc(0x89, mask(64), 0)? == mask(64)
+}
+
+test "zero has a full register of leading and trailing zeros" {
+    assert single(0x67, 0)? == 32
+    assert single(0x7a, 0)? == 64
+    assert single(0x7b, mask(64))? == 64
+    assert single(0x68, 0x80000000)? == 31
+    assert single(0x79, 0x0800000000000000)? == 4
+    assert single(0x69, 0x80404041)? == 5
+}
+
+test "widening and sign extension preserve the requested low bits" {
+    assert single(0xa7, mask(64))? == mask(32)
+    assert single(0xac, 0xffffffff)? == mask(64)
+    assert single(0xad, 0xffffffff)? == mask(32)
+    assert single(0xc0, 0x8180)? == 0xffffff80
+    assert single(0xc1, 0x18001)? == 0xffff8001
+    assert single(0xc2, 0x187f)? == 127
+    assert single(0xc3, 0xffff)? == mask(64)
+    assert single(0xc4, 0x880000000)? == 0xffffffff80000000
+}
