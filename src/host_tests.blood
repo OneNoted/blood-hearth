@@ -29,3 +29,39 @@ test "the replay linker rejects state imports and floating point ports" {
     let floats = module_bytes([1,5,1,96,0,1,125,2,7,1,1,109,1,102,0,0])
     assert link_problem(floats).contains("f32")
 }
+
+fn read_port() -> Port {
+    Port { module: "probe", field: "read", kind: 0, index: 0, detail: "" }
+}
+
+fn probe_reply(fields: Vec<str>) -> Vec<u64> fails { Issue } {
+    let sig = Signature { params: [Kind.I32, Kind.I64], results: [Kind.I64, Kind.I32] }
+    exchange(read_port(), sig, Request { name: "import", args: fields }, [43, 4294967295, 5], 7, 110)
+}
+
+fn probe_error(fields: Vec<str>) -> str {
+    try { let _ = probe_reply(fields)?; "" } catch {
+        Issue { at, why } => { assert at == 110; why },
+    }
+}
+
+test "import arguments compare bits and leave earlier operands alone" {
+    let reply = probe_reply(["probe", "read", "-1", "5", "=>", "-3", "0xffffffff"])?
+    assert reply == [18446744073709551613u64, 4294967295]
+}
+
+test "a zero-result host function still has an explicit divider" {
+    let sig = Signature { params: [], results: [] }
+    let row = Request { name: "import", args: ["probe", "read", "=>"] }
+    assert exchange(read_port(), sig, row, [9], 1, 0)? == []
+}
+
+test "replay rejects port drift, argument drift and an invalid result width" {
+    assert probe_error(["env", "read", "-1", "5", "=>", "2", "1"]).contains("row 7")
+    assert probe_error(["probe", "write", "-1", "5", "=>", "2", "1"]).contains("probe")
+    assert probe_error(["probe", "read", "0", "5", "=>", "2", "1"]).contains("argument 0")
+    assert probe_error(["probe", "read", "-1", "5", "=>", "2", "4294967296"]).contains("i32")
+    assert probe_error(["probe", "read", "-1", "5", "3", "2", "1"]).contains("=>")
+    assert probe_error(["probe", "read", "-1", "5", "=>", "2"]).contains("results")
+    assert probe_error([]).contains("probe")
+}

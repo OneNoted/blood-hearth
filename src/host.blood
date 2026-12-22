@@ -1,0 +1,35 @@
+namespace hearth
+
+fn replay_value(word: str, kind: Kind, row: u64, at: u64) -> u64 fails { Issue } {
+    try { argument(word, kind)? } catch {
+        Issue { why, .. } => fail Issue { at: at, why: "row $row: $why" },
+    }
+}
+
+fn exchange(port: Port, sig: Signature, event: Request, stack: Vec<u64>, row: u64, at: u64) -> Vec<u64> fails { Issue } {
+    let args = event.args
+    if event.name != "import" || args.len() < 2 || args[0] != port.module || args[1] != port.field {
+        let target = "${std.json.encode(port.module)}.${std.json.encode(port.field)}"
+        fail Issue { at: at, why: "row $row: expected import $target" }
+    }
+    let inputs = sig.params.len()
+    let outputs = sig.results.len()
+    if args.len() != 3 + inputs + outputs {
+        fail Issue { at: at, why: "row $row: expected $inputs arguments and $outputs results" }
+    }
+    if args[2 + inputs] != "=>" { fail Issue { at: at, why: "row $row: missing => after arguments" } }
+    if stack.len() < inputs { fail Issue { at: at, why: "row $row: missing operands" } }
+    let base = stack.len() - inputs
+    for i in 0u64..inputs {
+        let expected = replay_value(args[i + 2], sig.params[i], row, at)?
+        let actual = stack[base + i]
+        if expected != actual {
+            fail Issue { at: at, why: "row $row: argument $i expected $expected, got $actual" }
+        }
+    }
+    let reply: Vec<u64> = []
+    for i in 0u64..outputs {
+        reply.push(replay_value(args[3 + inputs + i], sig.results[i], row, at)?)
+    }
+    reply
+}
