@@ -1,0 +1,45 @@
+namespace hearth
+
+struct Report { calls: u64, imports: u64, steps: u64 }
+
+fn expected_return(mut vm: Machine, kinds: Vec<Kind>) fails { Issue } {
+    let pos = vm.tape.next
+    let row = pos + 1
+    if pos >= vm.tape.rows.len() || vm.tape.rows[pos].name != "return" {
+        fail Issue { at: 0, why: "row $row: expected return" }
+    }
+    let expected = vm.tape.rows[pos].args
+    if expected.len() != kinds.len() {
+        fail Issue { at: 0, why: "row $row: expected ${kinds.len()} results" }
+    }
+    for i in 0u64..kinds.len() {
+        let bits = replay_value(expected[i], kinds[i], row, 0)?
+        if bits != vm.stack[i] {
+            fail Issue { at: 0, why: "row $row: result $i expected $bits, got ${vm.stack[i]}" }
+        }
+    }
+    vm.tape.next += 1
+}
+
+fn replay(program: Program, rows: Vec<Request>, budget: u64) -> Report fails { Issue } {
+    let vm = with_tape(program, rows)?
+    resume(program, mut vm, budget)?
+    let calls = 0u64
+    while vm.tape.next < rows.len() {
+        let row = vm.tape.next + 1
+        let event = rows[vm.tape.next]
+        if event.name != "call" || event.args.len() == 0 {
+            fail Issue { at: 0, why: "row $row: expected call and export name" }
+        }
+        let name = event.args[0]
+        let sig = signature(program.image, exported(program, name)?)
+        let args = arguments(sig, event.args[1..event.args.len()])?
+        vm.tape.next += 1
+        begin_export(program, mut vm, name, args)?
+        resume(program, mut vm, budget)?
+        expected_return(mut vm, sig.results)?
+        calls += 1
+    }
+    if calls == 0 { fail Issue { at: 0, why: "transcript contains no calls" } }
+    Report { calls: calls, imports: rows.len() - 2 * calls, steps: vm.steps }
+}
