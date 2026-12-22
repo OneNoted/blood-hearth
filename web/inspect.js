@@ -121,15 +121,14 @@ function draw() {
             ctx.fillStyle = tone(c.index)
             ctx.fillRect(left, y, wBar, rowHeight - 3)
             if (w > 35) {
-                ctx.save()
-                ctx.beginPath()
-                ctx.rect(x + 6, y, w - 13, rowHeight - 3)
-                ctx.clip()
-                ctx.fillStyle = "#ffffff"
                 const count = number(c.stop - c.start)
-                const caption = ctx.measureText(label + "  " + count).width + 20 <= w ? label + "  " + count : label
-                ctx.fillText(caption, x + 8, y + 12)
-                ctx.restore()
+                const short = label.slice(label.lastIndexOf(".") + 1)
+                const candidates = [label + "  " + count, label, short]
+                const caption = candidates.find(name => name && ctx.measureText(name).width + 16 <= w)
+                if (caption) {
+                    ctx.fillStyle = "#ffffff"
+                    ctx.fillText(caption, x + 8, y + 12)
+                }
             }
         }
     }

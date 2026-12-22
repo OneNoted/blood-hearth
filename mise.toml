@@ -24,3 +24,16 @@ run = "python3 tests/compiler.py"
 
 [tasks.test-memory]
 run = "python3 tests/memory.py"
+
+[tasks.demo]
+run = [
+    "mkdir -p build",
+    "cd examples/chimes && transfusion test && transfusion build chimes.phrases --target wasm32-unknown-unknown -o ../../build/chimes.wasm",
+    "transfusion run -- report-call build/chimes.wasm phrases 11 > build/chimes.html",
+    "transfusion run -- report examples/recorder.wasm examples/recorder.json > build/scan.html",
+    "transfusion run -- report examples/interrupt.wasm examples/interrupt.json > build/interrupt.html"
+]
+
+[tasks.test-inspector]
+depends = ["demo"]
+run = "uv run --no-project --with playwright==1.66.1 python3 tests/inspector.py"
