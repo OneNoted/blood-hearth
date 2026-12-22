@@ -1,0 +1,29 @@
+namespace hearth
+
+fn quotient(op: Op, a: u64, b: u64, width: u64, signed: bool, rem: bool) -> u64 fails { Issue } {
+    if b == 0 { fail Issue { at: op.at, why: "division by zero" } }
+    if !signed {
+        if rem { return a % b }
+        return a / b
+    }
+    if a == (1u64 << (width - 1)) && b == mask(width) {
+        if rem { return 0 }
+        fail Issue { at: op.at, why: "integer overflow" }
+    }
+    let left = signed_number(a, width)
+    let right = signed_number(b, width)
+    let result = if rem { left % right } else { left / right }
+    result.to_u64() & mask(width)
+}
+
+fn binary(op: Op, a: u64, b: u64) -> u64 fails { Issue } {
+    let width = if op.code < 0x79 { 32u64 } else { 64u64 }
+    let which = (op.code - 0x67) % 18
+    if which >= 6 && which <= 9 { return quotient(op, a, b, width, which % 2 == 0, which >= 8)? }
+    match which {
+        3 => a.wrapping_add(b) & mask(width),
+        4 => a.wrapping_sub(b) & mask(width),
+        5 => a.wrapping_mul(b) & mask(width),
+        _ => fail Issue { at: op.at, why: "expected a binary integer operation" },
+    }
+}
