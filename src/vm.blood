@@ -36,7 +36,21 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
     while vm.stack.len() < slots { vm.stack.push(0) }
 }
 
-fn start_export(program: Program, name: str, args: Vec<u64>) -> Machine fails { Issue } {
+fn instantiate(program: Program) -> Machine fails { Issue } {
+    let vm = Machine {
+        memory: program.image.memory.seed, segments: program.image.memory.segments
+    }
+    for g in program.image.globals { vm.globals.push(g.bits) }
+    if program.image.start is .Some { value } { enter(program, mut vm, value, 0)? }
+    vm
+}
+
+fn resume(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
+    while vm.frames.len() > 0 { step(program, mut vm, budget)? }
+}
+
+fn begin_export(program: Program, mut vm: Machine, name: str, args: Vec<u64>) fails { Issue } {
+    if vm.frames.len() != 0 { fail Issue { at: 0, why: "another call is active" } }
     let index = exported(program, name)?
     let params = signature(program.image, index).params
     if args.len() != params.len() { fail Issue { at: 0, why: "expected ${params.len()} arguments, got ${args.len()}" } }
@@ -45,13 +59,8 @@ fn start_export(program: Program, name: str, args: Vec<u64>) -> Machine fails { 
             fail Issue { at: 0, why: "argument $i does not fit i32" }
         }
     }
-    let vm = Machine {
-        stack: args, memory: program.image.memory.seed,
-        segments: program.image.memory.segments
-    }
-    for g in program.image.globals { vm.globals.push(g.bits) }
+    vm.stack = args
     enter(program, mut vm, index, 0)?
-    vm
 }
 
 fn operand(mut vm: Machine, op: Op) -> u64 fails { Issue } {
@@ -128,7 +137,9 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
 }
 
 fn run_export(program: Program, name: str, args: Vec<u64>, budget: u64) -> Machine fails { Issue } {
-    let vm = start_export(program, name, args)?
-    while vm.frames.len() > 0 { step(program, mut vm, budget)? }
+    let vm = instantiate(program)?
+    resume(program, mut vm, budget)?
+    begin_export(program, mut vm, name, args)?
+    resume(program, mut vm, budget)?
     vm
 }

@@ -1,0 +1,39 @@
+namespace hearth
+
+fn seeded_module() -> Vec<u8> {
+    module_bytes([
+        1,8,2,96,0,0,96,0,1,127,
+        3,3,2,0,1,
+        6,6,1,127,1,65,0,11,
+        7,5,1,1,97,0,1,
+        8,1,0,
+        10,13,2,6,0,65,41,36,0,11,4,0,35,0,11
+    ])
+}
+
+test "startup seeds a global and shares the budget with the requested function" {
+    let source = seeded_module()
+    let program = prepare(load(source)?)?
+    let answer = run_export(program, "a", [], 5)?
+    assert answer.stack[0] == 41 && answer.steps == 5
+    assert run_error(source, "a", [], 4).contains("instruction limit exceeded")
+    assert run_error(source, "a", [], 1).contains("instruction limit exceeded")
+}
+
+test "the start function must exist and have no arguments or results" {
+    let source = seeded_module()
+    source[40] = 1
+    assert problem(source).contains("start function must have no parameters or results")
+    source[40] = 2
+    assert problem(source).contains("invalid start function")
+}
+
+test "a trap in the start function is charged even when the export is never called" {
+    let source = seeded_module()
+    source[46] = 0
+    source[47] = 1
+    let program = prepare(load(source)?)?
+    let answer = run_case(program,Request { name: "a", args: [] },10)
+    assert answer.steps == 1
+    assert answer.line.contains("unreachable executed")
+}

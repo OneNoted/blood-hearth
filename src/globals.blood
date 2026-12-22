@@ -23,6 +23,15 @@ fn declarations(source: Image) -> Image fails { Issue } {
         let r = s.body
         if s.id == 5 {
             image.memory = read_memory(mut r)?
+        } else if s.id == 8 {
+            let at = r.pos
+            let index = natural(mut r)?
+            if index >= function_count(image) { fail Issue { at: at, why: "invalid start function" } }
+            let sig = signature(image, index)
+            if sig.params.len() != 0 || sig.results.len() != 0 {
+                fail Issue { at: at, why: "start function must have no parameters or results" }
+            }
+            image.start = .Some { value: index }
         } else if s.id == 12 {
             image.memory.data_count = .Some { value: count(mut r)? }
         } else if s.id == 11 {

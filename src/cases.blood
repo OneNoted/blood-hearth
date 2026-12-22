@@ -37,8 +37,10 @@ fn run_case(program: Program, job: Request, budget: u64) -> Answer {
     let vm = Machine {}
     let line = try {
         let sig = signature(program.image, exported(program, job.name)?)
-        vm = start_export(program, job.name, arguments(sig, job.args)?)?
-        while vm.frames.len() > 0 { step(program, mut vm, budget)? }
+        vm = instantiate(program)?
+        resume(program, mut vm, budget)?
+        begin_export(program, mut vm, job.name, arguments(sig, job.args)?)?
+        resume(program, mut vm, budget)?
         let result = std.json.encode(result_text(sig.results, vm.stack))
         "{\"result\":$result,\"steps\":${vm.steps}}"
     } catch {
