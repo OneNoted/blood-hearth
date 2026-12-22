@@ -34,6 +34,15 @@ mise run run -- cases examples/scale.wasm examples/scale.json
 
 The first conversion returns -40. The second call takes 22 steps, visits both routines and returns 2. Look at the operands before the subtraction at byte 81. The last command prints one JSON record per request, including an out-of-range input and the successful call after it. [The execution guide](docs/releases/v0.2.0.md) covers the register display, arguments and budgets.
 
+## Play through an effects table
+
+```sh
+mise run run -- session examples/patchbay.wasm examples/patchbay.json
+mise run run -- trace examples/faders.wasm mix 2 30000 -10000
+```
+
+[Rewire a live patchbay](docs/releases/v0.6.0.md) and follow a C function pointer from linear memory to a stereo mixer. The trace shows why the second command produces 20000.
+
 ## Share memory between calls
 
 ```sh
@@ -69,7 +78,7 @@ The section table separates each section's starting offset from its payload offs
 
 ## Coverage
 
-Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct calls, memory operations and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and direct calls. It checks every body, even if the entry point never calls it.
+Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct and indirect calls, bulk memory and table operations and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and defined function tables. It checks every body, even if the entry point never calls it.
 
 Inputs are read into memory. The directory accepts up to 16 MiB and 65,536 sections. Interface vectors are limited to 65,536 elements. A function can declare 65,536 local slots, with a combined module budget of 262,144 local slots and a separate 262,144 signature elements across imported, defined and exported functions.
 
