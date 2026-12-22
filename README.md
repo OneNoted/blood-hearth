@@ -23,6 +23,14 @@ func 1 "distance" (i32, i32) -> (i32) @73
 
 Start at byte 73. The function takes its second argument and calls function 0, then does the same for its first argument. At byte 81 it subtracts the two results. Look at byte 66 to see where each conversion rounds toward zero.
 
+## Replay a device recording
+
+```sh
+mise run run -- replay examples/recorder.wasm examples/recorder.json
+```
+
+A [four-channel recorder](examples/recorder.c) reads six blocks of sensor data. The transcript supplies the ADC samples and clock readings. Hearth checks every device call, the exact 16 bytes of each transmitted packet and each return value. The third block has the highest peak so far, but the channel is still waiting for a quiet reading. [Record another run or change a packet](docs/releases/v0.7.0.md) to see where verification stops.
+
 ## See the answer change
 
 ```sh
@@ -78,7 +86,7 @@ The section table separates each section's starting offset from its payload offs
 
 ## Coverage
 
-Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct and indirect calls, bulk memory and table operations and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. The execution checker accepts a closed subset with integer signatures and defined function tables. It checks every body, even if the entry point never calls it.
+Hearth reads version 1 core binaries with single-byte value types and 32-bit sizes. Its interface reader checks section framing, type references, function counts, export names and local declarations. It skips unrelated payloads. The disassembler supports integer instructions, structured branches, direct and indirect calls, bulk memory and table operations and local and global access. Unsupported opcodes stop the listing with a byte offset. Use a full validator for general modules. Ordinary execution accepts closed modules with integer signatures and defined function tables. Replay also accepts integer function imports. It checks every body, even if the entry point never calls it.
 
 Inputs are read into memory. The directory accepts up to 16 MiB and 65,536 sections. Interface vectors are limited to 65,536 elements. A function can declare 65,536 local slots, with a combined module budget of 262,144 local slots and a separate 262,144 signature elements across imported, defined and exported functions.
 
