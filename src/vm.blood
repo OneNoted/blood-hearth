@@ -52,9 +52,7 @@ fn operand(mut vm: Machine, op: Op) -> u64 fails { Issue } {
 
 fn leave(program: Program, mut vm: Machine, frame: Frame) {
     let n = signature(program.image, frame.index).results.len()
-    let start = vm.stack.len() - n
-    for i in 0u64..n { vm.stack[frame.base + i] = vm.stack[start + i] }
-    vm.stack.truncate(frame.base + n)
+    move_results(mut vm, frame.base, n)
     vm.labels.truncate(frame.outer)
     let _ = vm.frames.pop()
 }
@@ -71,6 +69,8 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
         fail Issue { at: op.at, why: "unreachable executed" }
     } else if code == 1 {
         return
+    } else if code >= 12 && code <= 14 {
+        branch(program, mut vm, top, op)?
     } else if opener(code) {
         enter_block(program, mut vm, top, op)?
     } else if code == 5 || (code == 11 && vm.labels.len() > frame.outer) {

@@ -81,3 +81,58 @@ fn enter_block(program: Program, mut vm: Machine, top: u64, op: Op) fails { Issu
     })
     if condition == 0 { vm.frames[top].pc = op.other + 1 }
 }
+
+fn destination(state: Types, op: Op, results: Vec<Kind>, depth: u64) -> Vec<Kind> fails { Issue } {
+    let count = state.outer.len()
+    if depth > count { fail check_error(op, "invalid label $depth") }
+    if depth == count { return results }
+    let target = state.outer[count - 1 - depth]
+    if target.op.code == 3 { return target.sig.params }
+    target.sig.results
+}
+
+fn check_branch(mut state: Types, op: Op, results: Vec<Kind>) fails { Issue } {
+    if op.code != 12 { let _ = expect_kind(mut state, op, Kind.I32)? }
+    let expected = destination(state, op, results, op.arg)?
+    for depth in op.targets {
+        if !same_types(expected, destination(state, op, results, depth)?) {
+            fail check_error(op, "inconsistent table target types")
+        }
+    }
+    consume(mut state, op, expected)?
+    if op.code == 13 {
+        for kind in expected { state.stack.push(kind) }
+    } else {
+        mark_dead(mut state)
+    }
+}
+
+fn move_results(mut vm: Machine, base: u64, n: u64) {
+    let start = vm.stack.len() - n
+    for i in 0u64..n { vm.stack[base + i] = vm.stack[start + i] }
+    vm.stack.truncate(base + n)
+}
+
+fn branch(program: Program, mut vm: Machine, top: u64, op: Op) fails { Issue } {
+    let depth = op.arg
+    if op.code == 13 && operand(mut vm, op)? == 0 { return }
+    if op.code == 14 {
+        let n = operand(mut vm, op)?
+        if n < op.targets.len() { depth = op.targets[n] }
+    }
+    let frame = vm.frames[top]
+    if depth == vm.labels.len() - frame.outer {
+        leave(program, mut vm, frame)
+        return
+    }
+    let index = vm.labels.len() - 1 - depth
+    let label = vm.labels[index]
+    move_results(mut vm, label.base, label.arity)
+    if label.repeat {
+        vm.frames[top].pc = label.start
+        vm.labels.truncate(index + 1)
+    } else {
+        vm.frames[top].pc = label.end + 1
+        vm.labels.truncate(index)
+    }
+}
