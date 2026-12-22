@@ -31,6 +31,15 @@ mise run run -- replay examples/recorder.wasm examples/recorder.json
 
 A [four-channel recorder](examples/recorder.c) reads six blocks of sensor data. The transcript supplies the ADC samples and clock readings. Hearth checks every device call, the exact 16 bytes of each transmitted packet and each return value. The third block has the highest peak so far, but the channel is still waiting for a quiet reading. [Record another run or change a packet](docs/releases/v0.7.0.md) to see where verification stops.
 
+## Find hot instructions
+
+```sh
+mise run run -- profile-call examples/interchange.wasm cycle 6 4
+mise run run -- profile examples/recorder.wasm examples/recorder.json
+```
+
+The first command finds a recursive call at byte 117. The second runs the recorder against six sample blocks and checks every reply. It visits 123 of the 131 instructions. [Read the profile](docs/releases/v0.8.0.md) to follow the calls, inspect skipped instructions and compare the work done on each block.
+
 ## See the answer change
 
 ```sh
