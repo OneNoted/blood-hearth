@@ -1,0 +1,74 @@
+namespace hearth
+
+fn expression(bytes: Vec<u8>) -> Vec<u8> {
+    let source = constant_module()
+    let prefix = source[0..31]
+    prefix[27] = (bytes.len() + 4).to_u8()
+    prefix[29] = (bytes.len() + 2).to_u8()
+    for b in bytes { prefix.push(b) }
+    prefix.push(11)
+    prefix
+}
+
+fn problem(bytes: Vec<u8>) -> str {
+    try {
+        let _ = prepare(load(bytes)?)?
+        ""
+    } catch { Issue { at, why } => "$at $why" }
+}
+
+test "operators check each input and the type at the function exit" {
+    assert problem(constant_module()) == ""
+    assert problem(expression([65,1,65,2,106])) == ""
+    assert problem(expression([65,1,106])) == "33 i32.add: operand stack underflow"
+    assert problem(expression([65,1,66,2,106])) == "35 i32.add: expected i32, found i64"
+    assert problem(expression([66,2])) == "33 end: expected i32, found i64"
+    assert problem(expression([65,2,65,3])).contains("extra operand")
+}
+
+test "a dead path can omit operands but explicit values still have types" {
+    assert problem(expression([0])) == ""
+    assert problem(expression([0,106])) == ""
+    assert problem(expression([65,1,15,27])) == ""
+    assert problem(expression([0,66,1,106])).contains("expected i32")
+    assert problem(expression([15])).contains("underflow")
+    assert problem(expression([0,27,66,2,65,1,27])).contains("found i64")
+}
+
+test "select checks its two alternative kinds and i32 predicate" {
+    assert problem(expression([65,1,65,2,65,0,27])) == ""
+    assert problem(expression([65,1,66,2,65,0,27])).contains("select:")
+    assert problem(expression([65,1,65,2,66,0,27])).contains("expected i32")
+}
+
+test "local and direct call indices are checked even in dead code" {
+    assert problem(expression([0,32,0])).contains("invalid local 0")
+    assert problem(expression([0,16,1])).contains("invalid function 1")
+    assert problem(expression([16,0])) == ""
+}
+
+test "conversions have different input and output types" {
+    assert problem(expression([66,42,167])) == ""
+    assert problem(expression([65,1,172,80])) == ""
+    assert problem(expression([65,1,167])).contains("expected i64")
+    assert problem(expression([66,42,66,43,83])) == ""
+}
+
+test "declared locals extend parameters and call results stay in order" {
+    let source = module_bytes([
+        1,11,2,96,1,126,1,127,96,1,126,1,127,
+        3,3,2,0,1,
+        10,20,2,11,1,1,127,32,0,167,33,1,32,1,11,6,0,32,0,16,0,11
+    ])
+    let program = prepare(load(source)?)?
+    assert program.code[0].locals.len() == 2
+    assert program.image.types[0].params.len() == 1
+    assert program.code[1].peak == 1
+    source[source.len() - 5] = 65
+    assert problem(source).contains("call: expected i64")
+}
+
+test "unsupported sections cannot slip through check" {
+    assert problem(module_bytes([5,3,1,0,1])).contains("memory")
+    assert problem(module_bytes([7,5,1,1,109,2,0])).contains("function exports")
+}

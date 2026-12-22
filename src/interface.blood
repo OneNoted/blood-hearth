@@ -17,6 +17,7 @@ struct Image {
     exports: Vec<Export> = []
     ports: Vec<Port> = []
     foreign: Vec<u64> = []
+    other: Vec<Section> = []
 }
 
 fn type_index(mut r: Reader, size: u64) -> u64 fails { Issue } {
@@ -88,7 +89,10 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
                 if slots > 262144 { fail Issue { at: f.body.pos, why: "module local limit exceeded" } }
                 image.functions.push(f)
             }
-        } else { continue }
+        } else {
+            if s.id != 0 { image.other.push(s) }
+            continue
+        }
         exhausted(r)?
     }
     if image.functions.len() != declarations.len() {

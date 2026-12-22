@@ -57,6 +57,7 @@ fn decode_body(f: Routine) -> Vec<Op> fails { Issue } {
     let r = f.body
     let ops: Vec<Op> = []
     while r.pos < r.end {
+        if ops.len() >= 262144 { fail Issue { at: r.pos, why: "too many instructions" } }
         let op = decode(mut r)?
         ops.push(op)
         if op.code == 11 { exhausted(r)?; return ops }

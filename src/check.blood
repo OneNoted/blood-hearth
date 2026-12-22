@@ -1,0 +1,79 @@
+namespace hearth
+
+struct Procedure { ops: Vec<Op>, locals: Vec<Kind>, peak: u64 }
+struct Program { image: Image, code: Vec<Procedure> = [], instructions: u64 = 0 }
+
+fn validate_op(image: Image, locals: Vec<Kind>, results: Vec<Kind>, mut state: Types, op: Op) fails { Issue } {
+    let code = op.code
+    if code == 0 || code == 15 {
+        if code == 15 { consume(mut state, op, results)? }
+        mark_dead(mut state)
+    } else if code == 1 {
+        return
+    } else if code == 11 {
+        consume(mut state, op, results)?
+        if state.stack.len() > state.floor { fail check_error(op, "extra operand at end of function") }
+    } else if code == 16 {
+        if op.arg >= function_count(image) { fail check_error(op, "invalid function ${op.arg}") }
+        let target = signature(image, op.arg)
+        consume(mut state, op, target.params)?
+        for k in target.results { state.stack.push(k) }
+    } else if code == 26 {
+        let _ = expect_kind(mut state, op, Kind.Unknown)?
+    } else if code == 27 {
+        let _ = expect_kind(mut state, op, Kind.I32)?
+        let right = expect_kind(mut state, op, Kind.Unknown)?
+        let chosen = expect_kind(mut state, op, right)?
+        state.stack.push(chosen)
+    } else if code >= 32 && code <= 34 {
+        if op.arg >= locals.len() { fail check_error(op, "invalid local ${op.arg}") }
+        let kind = locals[op.arg]
+        if code != 32 { let _ = expect_kind(mut state, op, kind)? }
+        if code != 33 { state.stack.push(kind) }
+    } else if code == 65 || code == 66 {
+        if code == 65 { state.stack.push(Kind.I32) } else { state.stack.push(Kind.I64) }
+    } else {
+        let effect = int_effect(op)?
+        for i in 0u64..effect.arity { let _ = expect_kind(mut state, op, effect.input)? }
+        state.stack.push(effect.output)
+    }
+}
+
+fn require_integer(k: Kind, at: u64) fails { Issue } {
+    if k != Kind.I32 && k != Kind.I64 { fail Issue { at: at, why: "unsupported execution type ${kind_name(k)}" } }
+}
+
+fn prepare(image: Image) -> Program fails { Issue } {
+    if image.other.len() > 0 {
+        let section = image.other[0]
+        fail Issue { at: section.at, why: "cannot execute ${section.name} section yet" }
+    }
+    if image.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
+    for entry in image.exports {
+        if entry.kind != 0 { fail Issue { at: 0, why: "only function exports are supported" } }
+    }
+    let program = Program { image: image }
+    for f in image.functions {
+        let sig = image.types[f.type_index]
+        let vars = sig.params
+        for k in sig.params { require_integer(k, f.body.pos)? }
+        for k in sig.results { require_integer(k, f.body.pos)? }
+        for group in f.locals {
+            require_integer(group.kind, f.body.pos)?
+            for i in 0u64..group.count { vars.push(group.kind) }
+        }
+        let ops = decode_body(f)?
+        program.instructions += ops.len()
+        if program.instructions > 262144 { fail Issue { at: f.body.pos, why: "too many instructions" } }
+        let state = Types {}
+        let peak = 0u64
+        for op in ops {
+            validate_op(image, vars, sig.results, mut state, op)?
+            let height = state.stack.len()
+            if height > 65536 { fail check_error(op, "too many operands") }
+            if height > peak { peak = height }
+        }
+        program.code.push(Procedure { ops: ops, locals: vars, peak: peak })
+    }
+    program
+}

@@ -1,13 +1,18 @@
 namespace hearth
 
 fn usage() -> str {
-    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets"
+    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions"
 }
 
 fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0 }
     if args.len() == 2 {
         if args[0] == "sections" { std.sys.Stdio.println(directory(std.sys.Fs.read(args[1])?)?); return 0 }
+        if args[0] == "check" {
+            let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
+            std.sys.Stdio.println("checked ${program.code.len()} functions, ${program.instructions} instructions")
+            return 0
+        }
         if args[0] == "disasm" { std.sys.Stdio.println(disassemble(load(std.sys.Fs.read(args[1])?)?)?); return 0 }
         if args[0] == "imports" { std.sys.Stdio.println(import_text(load(std.sys.Fs.read(args[1])?)?)); return 0 }
         if args[0] == "exports" { std.sys.Stdio.println(interface_text(load(std.sys.Fs.read(args[1])?)?)); return 0 }
