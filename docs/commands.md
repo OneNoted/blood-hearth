@@ -16,7 +16,7 @@ Every command takes a `.wasm` file, or `-` to read one from standard input. The 
 | `profile FILE EXPORT ARGS..` | Instructions counted per function, see [profiles](profiles.md) |
 | `report FILE EXPORT ARGS..` | One HTML file that shows the run, see [profiles](profiles.md#one-file-to-hand-on) |
 
-The exit status is 0 when it worked, 1 when a module, a call or a recording was refused or the run stopped, and 2 for a mistake on the command line. Add `--help` to any command for its options.
+The exit status is 0 when it worked, 1 when a module, a call or a recording was refused or the run stopped, and 2 for a mistake on the command line. `disasm` lists a broken function up to the byte it can't read, and then also ends with 1. Add `--help` to any command for its options.
 
 ## Look inside
 
@@ -73,7 +73,7 @@ $ hearth trace examples/interchange.wasm load 3
 91
 ```
 
-A line has the step, the function, the byte, the instruction about to run and up to eight values from the top of the stack. `--from N` starts later and `--lines N` prints more or fewer than 2,048 lines. The run itself goes on to the end.
+A line has the step, the function, the byte, the instruction about to run and up to eight values from the top of the stack. The function moves to the right with each call that is open, up to 32 of them. `--from N` starts later and `--lines N` prints more or fewer than 2,048 lines. The run itself goes on to the end.
 
 ## Make many calls
 
@@ -96,6 +96,8 @@ $ hearth session examples/logger.wasm examples/logger.json
 Memory, globals and tables stay between the calls, also after one that stopped. With `--fresh` every call gets a new instance.
 
 ## Limits
+
+An imported memory or table starts empty, at the smallest size the module asks for.
 
 | What | At most |
 | --- | --- |

@@ -57,7 +57,7 @@ The report is an HTML file that works offline. The bars on top are calls, from l
 - **Functions** adds up all calls of a function.
 - **Save JSON** saves the profile together with every call and the byte of every step.
 
-A report holds 262,144 steps. It contains the disassembly and the names of the module, so think about who gets it. Arguments and memory are not in it, only the results.
+If the run stops with an error, the report shows it up to that instruction, and the command prints the error and ends with 1. A report holds 262,144 steps. It contains the disassembly and the names of the module, so think about who gets it. Arguments and memory are not in it, only the results.
 
 ## In the browser
 

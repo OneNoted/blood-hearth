@@ -1,15 +1,34 @@
 import { callOf } from "./hearth.js"
 import { Timeline, Walk, number } from "./walk.js"
-import { Listing, Scenes, node, showInstruction, showLocals, showNothing, showStack } from "./player.js"
+import { Listing, Scenes, node, showInstruction, showLocals, showNothing, showStack, wide } from "./player.js"
 
 const EXAMPLES = {
-    chimes: { file: "chimes", name: "phrases", args: [11], at: 1489 },
-    scale: { file: "scale", name: "distance", args: [-1, 1], at: 4 },
-    interchange: { file: "interchange", name: "count", args: [8, 12, 0, 60], at: 33 },
-    faders: { file: "faders", name: "mix", args: [2, 30000, -10000], at: 8 },
-    logger: { file: "logger", name: "mean", args: [] },
-    recorder: { file: "recorder", recording: "recorder.json", at: 90 },
+    chimes: {
+        name: "phrases", args: [11], at: 1489,
+        about: "How a bell (1 beat), a wood block (2) and a drum (3) can fill 11 beats, none twice in a row.",
+    },
+    scale: {
+        name: "distance", args: [-1, 1], at: 4,
+        about: "From -1 to 1 degree Celsius it is 3.6 degrees Fahrenheit. Rounding both ends first leaves 2.",
+    },
+    interchange: {
+        name: "count", args: [8, 12, 0, 60], at: 33,
+        about: "Two bus lines leave every 8 and 12 minutes. Counts the seats in an hour and how often both leave at once.",
+    },
+    faders: {
+        name: "mix", args: [2, 30000, -10000], at: 8,
+        about: "A stereo mixer in C. It picks one of its modes from an array of function pointers.",
+    },
+    logger: {
+        name: "mean", args: [],
+        about: "The mean of the last samples, before there are any. Step back to see where the 0 comes from.",
+    },
+    recorder: {
+        recording: "recorder.json", args: [1], at: 90,
+        about: "C firmware that reads a sensor and sends a packet. A recording plays the device.",
+    },
 }
+const SHOWN = 40
 const GUESSES = ["7", "3", "2", "1"]
 const PARTS = ["#1d69ac", "#087970", "#6f54b8", "#a34969", "#b98a2e", "#5b7488"]
 
@@ -20,6 +39,8 @@ const timeline = new Timeline(byId("chart"))
 const template = fetch("report.txt").then(response => response.text())
 let module
 let run
+let own
+let visit = 0
 let ticket = 0
 let timer
 
@@ -52,6 +73,7 @@ function seek(step) {
 
 function paint() {
     const { walk, at, scope, stopped } = run
+    if (!walk.steps) return timeline.draw(walk, undefined, walk.calls[0], -1)
     const call = walk.callAt(at)
     const failed = Boolean(stopped) && at === walk.steps - 1
     timeline.draw(walk, scope, call, at)
@@ -162,7 +184,9 @@ async function follow(request, at) {
             walk, data, stopped, at: 0, listing: new Listing(walk, seek),
             scenes: new Scenes(first => ask("peek", request, first)),
         }
-        byId("save").disabled = byId("play").disabled = false
+        if (!walk.steps) showNothing("Only the device was called. No instruction ran.")
+        byId("save").disabled = false
+        byId("play").disabled = !walk.steps
         seek(at ?? (stopped && !short ? walk.steps - 1 : 0))
         cost(walk)
         if (stopped && !short) return say(stopped, true)
@@ -209,7 +233,7 @@ function cost(walk) {
 }
 
 function describe(found) {
-    const rows = found.sections.map(({ name, at, size }, i) => {
+    const rows = found.sections.slice(0, SHOWN).map(({ name, at, size }, i) => {
         const row = node("tr")
         const title = node("td")
         const key = node("i")
@@ -218,53 +242,60 @@ function describe(found) {
         row.append(title, node("td", number(at)), node("td", number(size)))
         return row
     })
+    if (found.sections.length > SHOWN) rows.push(wide(`and ${number(found.sections.length - SHOWN)} more`))
     byId("sections").tBodies[0].replaceChildren(...rows)
-    byId("parts").replaceChildren(...found.sections.map(({ size }, i) => {
+    byId("parts").replaceChildren(...found.sections.slice(0, SHOWN).map(({ size }, i) => {
         const part = node("i")
         part.style.cssText = `flex-grow: ${size}; background: ${PARTS[i % PARTS.length]}`
         return part
     }))
-    const needs = found.imports.length ? found.imports.slice(0, 40).map(({ name, detail }) => [name, detail]) : [["Nothing. It runs on its own.", ""]]
-    if (found.imports.length > 40) needs.push([`and ${number(found.imports.length - 40)} more`, ""])
-    byId("imports").tBodies[0].replaceChildren(...needs.map(cells => {
+    const needs = found.imports.slice(0, SHOWN).map(({ name, detail }) => {
         const row = node("tr")
-        row.append(...cells.map(text => node("td", text)))
+        row.append(node("td", name), node("td", detail))
         return row
-    }))
+    })
+    if (!needs.length) needs.push(wide("Nothing. It runs on its own."))
+    if (found.imports.length > SHOWN) needs.push(wide(`and ${number(found.imports.length - SHOWN)} more`))
+    byId("imports").tBodies[0].replaceChildren(...needs)
 }
 
-async function open(name, bytes) {
+async function open(name, bytes, about = "") {
+    const mine = visit
     play(false)
     const found = await ask("open", bytes)
+    if (mine !== visit) return false
     module = { name, exports: found.exports, gaps: new Set(found.unchecked.map(gap => gap.function)) }
     clear()
     const gaps = found.unchecked.length
-    byId("about").textContent = !gaps ? "" :
+    byId("about").classList.toggle("warns", gaps > 0)
+    byId("about").textContent = !gaps ? about :
         `${gaps === 1 ? "One function" : `${number(gaps)} functions`} of ${name}.wasm cannot run here: ${found.unchecked[0].why}.`
     byId("size").textContent = `${name}.wasm has ${number(found.size)} bytes, ${number(found.functions)} functions and ${number(found.instructions)} instructions.`
-    byId("export").replaceChildren(...found.exports.map((item, i) => new Option(item.name, i)))
+    const options = document.createDocumentFragment()
+    for (const [i, item] of found.exports.entries()) options.append(new Option(item.name, i))
+    byId("export").replaceChildren(options)
     describe(found)
+    return true
+}
+
+async function get(path) {
+    const response = await fetch(`examples/${path}`)
+    if (!response.ok) throw new Error(`${path} did not load`)
+    return new Uint8Array(await response.arrayBuffer())
 }
 
 async function openExample(key) {
-    const { file, recording, name, args, at } = EXAMPLES[key]
-    const get = async path => {
-        const response = await fetch(`examples/${path}`)
-        if (!response.ok) throw new Error(`${path} did not load`)
-        return response
-    }
+    const { recording, name, args, at, about } = EXAMPLES[key]
+    const mine = ++visit
+    byId("example").value = key
     try {
-        await open(file, new Uint8Array(await (await get(`${file}.wasm`)).arrayBuffer()))
-        if (recording) {
-            fields([1])
-            await follow(await (await get(recording)).text(), at)
-        } else {
-            byId("export").value = module.exports.findIndex(item => item.name === name)
-            fields(args)
-            await follow(typed(), at)
-        }
+        const [bytes, tape] = await Promise.all([get(`${key}.wasm`), recording && get(recording)])
+        if (mine !== visit || !await open(key, bytes, about)) return
+        if (name) byId("export").value = module.exports.findIndex(item => item.name === name)
+        fields(args)
+        await follow(tape ? new TextDecoder().decode(tape) : typed(), at)
     } catch (error) {
-        say(error.message, true)
+        if (mine === visit) say(error.message, true)
     }
 }
 
@@ -275,17 +306,22 @@ function firstChoice({ exports, gaps }) {
 
 async function openFile(file) {
     if (!file) return
+    const mine = ++visit
     try {
-        if (file.name.endsWith(".json")) return await follow(await file.text(), 0)
-        await open(file.name.replace(/\.wasm$/, ""), new Uint8Array(await file.arrayBuffer()))
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        if (mine !== visit) return
+        if (file.name.endsWith(".json")) return await follow(new TextDecoder().decode(bytes), 0)
+        if (!await open(file.name.replace(/\.wasm$/, ""), bytes)) return
+        own = file
         byId("own").textContent = file.name
         byId("own").selected = true
+        history.replaceState(null, "", location.pathname)
         byId("export").value = firstChoice(module)
         fields()
         if (module.exports.length) await follow(typed())
         else say("This file exports no functions.", true)
     } catch (error) {
-        say(`${file.name}: ${error.message}`, true)
+        if (mine === visit) say(`${file.name}: ${error.message}`, true)
     }
 }
 
@@ -316,7 +352,11 @@ byId("export").onchange = () => {
     fields()
     follow(typed())
 }
-byId("example").onchange = event => openExample(event.target.value)
+byId("example").onchange = ({ target: { value } }) => {
+    if (value === "own") return openFile(own)
+    history.replaceState(null, "", `#${value}`)
+    openExample(value)
+}
 byId("file").onchange = async event => {
     await openFile(event.target.files[0])
     event.target.value = ""
@@ -367,6 +407,6 @@ addEventListener("drop", event => {
 new ResizeObserver(() => run && paint()).observe(strip)
 document.fonts.ready.then(() => run && paint())
 
-const wanted = location.hash.slice(1)
-if (wanted in EXAMPLES) byId("example").value = wanted
-openExample(byId("example").value)
+const wanted = () => Object.keys(EXAMPLES).find(key => location.hash === `#${key}`)
+addEventListener("hashchange", () => wanted() && openExample(wanted()))
+openExample(wanted() ?? "chimes")

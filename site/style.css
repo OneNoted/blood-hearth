@@ -71,7 +71,8 @@ button, select, .file { cursor: pointer }
 #args input { max-width: 100%; font-size: 17px; font-weight: 560; text-align: right; background: var(--well); padding-inline: 8px }
 #answer { font-weight: 680; color: var(--gold); overflow-wrap: anywhere; min-width: 5ch }
 #answer.failed { color: #ffb796; font-size: 16px }
-#about { margin-top: 10px; font-size: 14px; color: var(--gold) }
+#about { margin-top: 10px; font-size: 14px; line-height: 1.4; color: var(--pale) }
+#about.warns { color: var(--gold) }
 #about:empty { display: none }
 #timeline { margin-top: 14px; border-radius: 3px; cursor: ew-resize; touch-action: pan-y; min-height: 177px }
 #chart { display: block; width: 100%; font-family: Recursive, system-ui, sans-serif }
@@ -163,6 +164,7 @@ th, td { padding: 6px 0 6px 14px; border-bottom: 1px solid #e3ebf3; vertical-ali
 .prose h3 + p { margin-top: 6px }
 .uses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 470px), 1fr)); gap: 34px 48px; margin: 28px 0 }
 pre { margin: 14px 0; padding: 14px 18px; background: var(--navy); color: #dbe7f1; border-radius: 3px; overflow-x: auto; font-size: 13.5px; line-height: 1.6 }
+pre, code { font-variant-ligatures: none }
 pre b { color: var(--gold); font-weight: 560 }
 code { font-size: .94em }
 pre code { font-size: inherit }

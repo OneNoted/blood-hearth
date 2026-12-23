@@ -31,7 +31,7 @@ Change the channel in the second row from 1 to 2:
 
 ```console
 $ hearth replay examples/recorder.wasm wrong.json
-hearth: wrong.json: row 2: argument 0 is 1, the transcript has 2, at byte 148
+hearth: wrong.json: row 2: argument 0 is 1, the recording has 2, at byte 148
 ```
 
 ## Make a recording

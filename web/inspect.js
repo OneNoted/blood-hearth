@@ -368,3 +368,4 @@ byId("save").onclick = () => {
 navigable(true)
 codeModel()
 transport()
+if (data.stopped && !data.stopped.startsWith("the instruction limit")) seek(offsets.length - 1)

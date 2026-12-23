@@ -46,3 +46,8 @@ run = [
     "[ -d build/testsuite ] || git clone -q --depth 1 https://github.com/WebAssembly/testsuite build/testsuite",
     "node tests/oracle/suite.mjs",
 ]
+
+[tasks.page]
+description = "Use the page and a report in headless Chromium (needs Node, and CHROME if it is not called chromium)"
+depends = ["build", "site"]
+run = "node tests/page.mjs"

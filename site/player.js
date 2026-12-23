@@ -112,12 +112,12 @@ export function showInstruction(walk, step, line, scenes, stopped) {
 
 const values = slots => slots.length > 4 ? `${slots.length} values` : slots.map(slot => slot.value).join(", ")
 
-export function showNothing() {
+export function showNothing(why = "Pick another function or change its arguments.") {
     for (const id of ["path", "effect", "position"]) byId(id).textContent = ""
     byId("routine").textContent = "Function"
     for (const id of ["lines", "stack", "locals"]) byId(id).replaceChildren()
     byId("op").textContent = "Nothing ran"
-    byId("told").textContent = "Pick another function or change its arguments."
+    byId("told").textContent = why
     byId("lines").style.height = 0
     document.querySelector(".now").classList.remove("stopped")
 }
@@ -155,7 +155,7 @@ export function showLocals(before, here, fresh) {
     byId("locals").replaceChildren(...rows)
 }
 
-function wide(text) {
+export function wide(text) {
     const row = node("tr")
     const cell = node("td", text)
     cell.colSpan = 3

@@ -12,7 +12,7 @@ Step through a WebAssembly file: a `.wasm` debugger, profiler and disassembler f
 - **Find out why a module trapped.** `hearth run` names each open call with its byte and instruction. [See one stop](https://onenoted.github.io/blood-hearth/#logger).
 - **Count work instead of time.** `hearth profile` counts instructions per function. The numbers are the same on every machine, so a test can compare them.
 - **Run a module without its host.** `hearth replay` answers imported functions from [a recording](docs/recordings.md) and checks every argument and byte. [Play one back](https://onenoted.github.io/blood-hearth/#recorder).
-- **Hand somebody a run.** `hearth report` writes the call chart, the disassembly and every step into one HTML file that works offline.
+- **Hand somebody a run.** `hearth report` writes the call chart, the disassembly and every step, up to the end or the trap, into one HTML file that works offline.
 - **Read a file without running it.** `hearth sections`, `imports`, `exports` and `disasm` show what is inside, down to the byte.
 
 ## Install
@@ -33,6 +33,7 @@ curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
 export PATH="$HOME/.blood/bin:$PATH"
 git clone https://github.com/OneNoted/blood-hearth
 cd blood-hearth
+blood pkg update
 mkdir -p build
 blood build -o build/hearth
 ```
@@ -61,8 +62,8 @@ $ build/hearth report -o build/chimes.html examples/chimes.wasm phrases 11
 ```console
 $ build/hearth trace --lines 3 examples/logger.wasm mean
 0  boot  @181  call 1  []
-1  stamp  @168  i32.const 0  []
-2  stamp  @170  i32.const 0  [0]
+1    stamp  @168  i32.const 0  []
+2    stamp  @170  i32.const 0  [0]
 hearth: division by zero after 25 steps
   in mean @304  i32.div_s
 ```
@@ -80,14 +81,14 @@ If you want to read Blood, start with the engine. Its package has no capabilitie
 | [web/](web) | The browser library and the report page |
 | [site/](site) | The web page, built by `mise run site` |
 | [examples/](examples) | Modules in WebAssembly text, C and Blood, [explained here](docs/examples.md) |
-| [tests/](tests) | Expected output, and scripts that compare Hearth with V8 |
+| [tests/](tests) | Expected output, and the checks against V8, the official test suite and a browser |
 
-`blood test` runs the tests. One compares 9,754 results of 136 numeric instructions with those of V8, two others feed the engine 8,000 damaged or random modules. `mise run oracle` runs random modules in both engines, and needs Node and [wasm-tools](https://github.com/bytecodealliance/wasm-tools).
+`blood test` runs the tests. One compares 9,754 results of 136 numeric instructions with those of V8, two others feed the engine 8,000 damaged or random modules. Three more checks need Node: `mise run suite` runs the [official WebAssembly test suite](https://github.com/WebAssembly/testsuite), where every check that stays within the limits below passes, more than 28,500. `mise run oracle` runs random modules in Hearth and V8. `mise run page` uses the web page in headless Chromium. The first two also need [wasm-tools](https://github.com/bytecodealliance/wasm-tools).
 
 ## Limits
 
 - SIMD instructions are listed but not run. `check` names the functions that use them, and the others still work. Blood uses SIMD by default, so build a module with `BLOOD_CPU=-mno-simd128` to run all of it here.
-- There is no WASI. A call to the host stops the run unless a recording answers it.
+- There is no WASI. A call to the host stops the run unless a recording answers it. An imported memory or table starts empty, at the smallest size the module asks for.
 - Threads, exceptions, tail calls, garbage collected types, 64-bit memory, several memories and imported globals are not supported.
 - The browser and reports show the first 262,144 instructions of a run.
 - Function names are read from the file. Source lines are not.

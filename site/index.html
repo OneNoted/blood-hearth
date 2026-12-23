@@ -56,14 +56,14 @@
   <p class="brand"><svg aria-hidden="true" width="31" height="28" viewBox="0 0 31 28"><rect width="31" height="7" rx="1.5" fill="#4d9be0"/><rect x="4" y="10" width="19" height="7" rx="1.5" fill="#2bb3a6"/><rect x="14" y="20" width="13" height="7" rx="1.5" fill="#a98be8"/></svg>Hearth</p>
   <nav aria-label="Project">
     <a href="#install">Install</a>
-    <a href="https://github.com/OneNoted/blood-hearth/tree/master/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-hearth/tree/main/docs">Docs</a>
     <a href="https://github.com/OneNoted/blood-hearth">Source</a>
   </nav>
 </header>
 <main>
 <div class="band intro">
   <h1>Step through a WebAssembly file</h1>
-  <p>Drop in a <code>.wasm</code> file, call a function and walk the run one instruction at a time, forwards or back. The file stays in your browser.</p>
+  <p>Open a <code>.wasm</code> file in this debugger, call a function and walk the run step by step, forwards or back. Nothing is uploaded.</p>
 </div>
 
 <section id="bench" class="band bench" aria-label="WebAssembly stepper">
@@ -164,8 +164,8 @@
       <p>Print each step with the values on the stack. When a run stops, Hearth names the function, the byte and the instruction.</p>
       <pre tabindex="0"><code><b>hearth trace --lines 3 examples/logger.wasm mean</b>
 0  boot  @181  call 1  []
-1  stamp  @168  i32.const 0  []
-2  stamp  @170  i32.const 0  [0]
+1    stamp  @168  i32.const 0  []
+2    stamp  @170  i32.const 0  [0]
 hearth: division by zero after 25 steps
   in mean @304  i32.div_s</code></pre>
     </div>
@@ -187,11 +187,11 @@ verified 6 calls, 12 imports, 720 instructions</code></pre>
     </div>
     <div>
       <h3>Hand somebody the run</h3>
-      <p>A report is a single HTML file with the call chart, the disassembly and every step. It opens offline and asks no server for anything.</p>
+      <p>A report is a single HTML file with the call chart, the disassembly and every step up to the end or the trap. It opens offline and asks no server for anything.</p>
       <pre tabindex="0"><code><b>hearth report -o chimes.html examples/chimes.wasm phrases 11</b></code></pre>
     </div>
   </div>
-  <p>There is also <code>sections</code>, <code>imports</code>, <code>exports</code>, <code>disasm</code>, <code>check</code>, <code>run</code> and <code>session</code>. The <a href="https://github.com/OneNoted/blood-hearth/blob/master/docs/commands.md">command guide</a> shows each of them on a real file.</p>
+  <p>There is also <code>sections</code>, <code>imports</code>, <code>exports</code>, <code>disasm</code>, <code>check</code>, <code>run</code> and <code>session</code>. The <a href="https://github.com/OneNoted/blood-hearth/blob/main/docs/commands.md">command guide</a> shows each of them on a real file.</p>
 </section>
 
 <section id="install">
@@ -202,6 +202,7 @@ verified 6 calls, 12 imports, 720 instructions</code></pre>
   <p>Or build it. Hearth is written in <a href="https://blood-lang.org">Blood</a>, so you need its compiler and Clang. The example files come with the source.</p>
   <pre tabindex="0"><code><b>git clone https://github.com/OneNoted/blood-hearth</b>
 <b>cd blood-hearth</b>
+<b>blood pkg update</b>
 <b>mkdir -p build</b>
 <b>blood build -o build/hearth</b>
 <b>build/hearth run examples/chimes.wasm phrases 11</b>
@@ -212,10 +213,10 @@ verified 6 calls, 12 imports, 720 instructions</code></pre>
   <h2 class="bar three">How it works</h2>
   <p>The reader turns the file into sections and functions. The validator follows every path through a function once, works out the type of each value on the stack, and turns every branch into a jump with a fixed target. The interpreter then needs no checks for any of that: it runs one flat loop over the instructions.</p>
   <p>Who watches the run is a type parameter of that loop. A plain call, a profile, a trace and the recording behind this page each get their own compiled copy of it, and the plain one pays nothing for the others. The page itself runs Hearth compiled to WebAssembly, about 160 KB when compressed. To go backwards it doesn’t undo anything. It keeps the list of steps and runs the call again up to the one you ask for.</p>
-  <p>Hearth’s results for 136 number instructions are compared with 9,754 answers of V8, the engine in Chrome, and thousands of damaged files are thrown at it in every test run. A bad file gets an error message with a byte offset.</p>
+  <p>Hearth passes every check of the official WebAssembly test suite that stays within <a href="#limits">its limits</a>, more than 28,500. Random modules are compared with V8, the engine in Chrome, and every test run throws thousands of damaged files at it. A bad file gets an error message with a byte offset.</p>
 </section>
 
-<section>
+<section id="limits">
   <h2 class="bar four">What it doesn’t do</h2>
   <ul>
     <li>SIMD instructions are listed but not run. A function that uses them is named, and the others still work.</li>
@@ -237,7 +238,7 @@ verified 6 calls, 12 imports, 720 instructions</code></pre>
 </article>
 </main>
 <footer>
-  <p><a href="https://github.com/OneNoted/blood-hearth">Hearth on GitHub</a> <a href="https://github.com/OneNoted/blood-hearth/tree/master/docs">Guides</a> <a href="https://github.com/OneNoted/blood-hearth/releases">Releases</a></p>
+  <p><a href="https://github.com/OneNoted/blood-hearth">Hearth on GitHub</a> <a href="https://github.com/OneNoted/blood-hearth/tree/main/docs">Guides</a> <a href="https://github.com/OneNoted/blood-hearth/releases">Releases</a></p>
 </footer>
 </body>
 </html>

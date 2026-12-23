@@ -8,9 +8,10 @@ Hearth now builds with Blood itself.
 - `f32` and `f64`, conversions that saturate, references, and all table and bulk memory instructions run. SIMD instructions are listed.
 - When a run stops, the message names each open call with its byte and instruction.
 - A function that Hearth cannot run no longer makes it refuse the whole file. `check` names it, and it accepts modules with imports.
-- `trace` shows signed numbers, floats and references as such, and can start at a later step with `--from`.
+- `trace` shows signed numbers, floats and references as such, moves each function to the right by how deep its call is, and can start at a later step with `--from`.
 - `trace`, `run`, `session`, `replay` and `profile` take `--steps`, and the limit is 100 million instructions instead of one.
-- `report` has the page inside the program and works from any folder. It shows the results of the run.
+- `report` has the page inside the program and works from any folder. It shows the results of the run, or the run up to the instruction that stopped it.
+- A refused module and a run that stops end with exit status 1. Status 2 is left for mistakes on the command line.
 - `cases X J` is now `session --fresh X J`, `profile-call X F` is `profile X F`, `profile X J` is `profile --replay J X`, `report-call X F` is `report X F` and `report X J` is `report --replay J X`. The JSON of a profile needs `--json`.
 - Names that Blood writes for its functions are shown as in the source.
 - Gone: the text of a guest's own trap message, and the tests for the compiler Hearth was built with before.
