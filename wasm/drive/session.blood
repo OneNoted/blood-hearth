@@ -1,16 +1,8 @@
 namespace wasm
 
-@derive(std.Json)
-pub struct Answer {
-    pub result: str
-    pub steps: u64
-}
-
-@derive(std.Json)
-pub struct Failure {
-    pub error: str
-    pub at: u64
-    pub steps: u64
+pub enum Reply {
+    Answer { results: Vec<Value>, steps: u64 }
+    Failure { why: str, at: u64, steps: u64 }
 }
 
 pub fn parse_rows(text: str) -> Vec<Vec<str>> fails { BadValue } {
@@ -35,29 +27,26 @@ pub fn Program.boot(p: Program, budget: Budget) -> Instance fails { Crash } {
     vm
 }
 
-pub fn Program.session(p: Program, rows: [Vec<str>], fresh: bool, budget: Budget) -> Vec<str> fails { Crash } {
+pub fn Program.session(p: Program, rows: [Vec<str>], fresh: bool, budget: Budget) -> Vec<Reply> fails { Crash } {
     let left = budget.steps.saturating_mul(4)
     let vm = p.boot(budget)?
-    let lines: Vec<str> = []
+    let replies: Vec<Reply> = Vec.with_capacity(rows.len())
     for row in rows {
         let before = if fresh { 0 } else { vm.steps }
         let allowed = std.num.min(budget.steps, left)
-        let line = try {
+        replies.push(try {
             let function = p.find(row[0])?
             let args = p.arguments(function, row[1..])?
             if fresh { vm = p.boot(Budget { steps: allowed, ..budget })? }
-            vm.budget.steps = before + allowed
+            vm.budget.steps = before.saturating_add(allowed)
             let quiet = Unwatched {}
             try { vm.complete(p, function, args, mut quiet)? } catch { trap => fail vm.crash(p, trap) }
-            std.json.encode(Answer { result: text_of(p.values(function, vm.results())), steps: vm.steps - before })
+            .Answer { results: p.values(function, vm.results()), steps: vm.steps - before }
         } catch {
-            BadValue { why } => std.json.encode(Failure { error: why, at: 0, steps: 0 }),
-            Crash { trap, steps, .. } => std.json.encode(Failure {
-                error: trap.fault.text(p), at: trap.at, steps: steps - before,
-            }),
-        }
-        left -= std.num.min(left, vm.steps - std.num.min(before, vm.steps))
-        lines.push(line)
+            BadValue { why } => .Failure { why, at: 0, steps: 0 },
+            Crash { trap, steps, .. } => .Failure { why: trap.fault.text(p), at: trap.at, steps: steps - before },
+        })
+        left = left.saturating_sub(vm.steps.saturating_sub(before))
     }
-    lines
+    replies
 }

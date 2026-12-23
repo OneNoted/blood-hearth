@@ -127,55 +127,40 @@ fn disassemble(bytes: [u8], function: u32) -> str fails { Refusal } {
     }
 }
 
-fn call<W: wasm.Watch>(p: wasm.Program, words: [str], steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
-    if words.is_empty() { fail Refusal { error: "a call names an export" } }
-    try { p.run(words[0], words[1..], wasm.Budget { steps }, mut watch)? } catch {
-        wasm.BadValue { why } => fail Refusal { error: why },
-        crash => fail Refusal { error: crash.text(p) },
+fn request_of(text: [u8]) -> wasm.Request fails { Refusal } {
+    if (try std.json.decode_bytes<Vec<str>>(text)) is .Ok(words) {
+        if words.is_empty() { fail Refusal { error: "a call names an export" } }
+        return .Call { export: words[0].clone(), args: words.slice(1, words.len()) }
     }
-}
-
-fn replay<W: wasm.Watch>(p: wasm.Program, recording: [u8], steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
-    try { p.replay(wasm.Transcript.parse(std.bytes.to_str(recording)?)?, wasm.Budget { steps }, mut watch)? } catch {
+    try { .Recording(wasm.Transcript.parse(std.bytes.to_str(text)?)?) } catch {
         std.Malformed { .. } => fail Refusal { error: "the recording is not UTF-8" },
         wasm.BadValue { why } => fail Refusal { error: why },
-        wasm.Mismatch { row, at, why } => fail Refusal { error: wasm.Mismatch { row, at, why }.text() },
-        crash => fail Refusal { error: crash.text(p) },
     }
-}
-
-fn follow<W: wasm.Watch>(p: wasm.Program, request: [u8], steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
-    if (try std.json.decode_bytes<Vec<str>>(request)) is .Ok(words) { return call(p, words, steps, mut watch)? }
-    replay(p, request, steps, mut watch)?
 }
 
 fn run(module: [u8], request: [u8]) -> str fails { Refusal } {
     let p = load(module)?
     let quiet = wasm.Unwatched {}
-    let run = follow(p, request, STEPS, mut quiet)?
+    let run = try { p.follow(request_of(request)?, wasm.Budget { steps: STEPS }, mut quiet)? } catch {
+        wasm.Halt { why } => fail Refusal { error: why },
+        other => fail other,
+    }
     std.json.encode(Answer { results: [v.text() for v in run.results], steps: run.totals.steps })
 }
 
 fn inspect(module: [u8], request: [u8]) -> str fails { Refusal } {
     let p = load(module)?
-    let recorder = wasm.Recorder.new(p)
-    let outcome = try follow(p, request, wasm.MAX_RECORDED_STEPS, mut recorder)
-    let stopped: Option<str> = .None
-    let run = match move outcome {
-        .Ok(run) => run,
-        .Err(refusal) => {
-            if recorder.offsets.is_empty() { fail refusal }
-            stopped = .Some(refusal.error)
-            recorder.cut_short(p)
-        },
-    }
-    std.json.encode(wasm.Inspection.new(p, run, move recorder, move stopped) ?? fail Refusal { error: "the module is too large to inspect" })
+    let wanted = request_of(request)?
+    std.json.encode(try { p.inspect(wanted)? } catch {
+        wasm.Halt { why } => fail Refusal { error: why },
+        wasm.TooLarge {} => fail Refusal { error: "the module is too large to inspect" },
+    })
 }
 
 fn peek(module: [u8], request: [u8], first: u64) -> str fails { Refusal } {
     let p = load(module)?
     let observer = wasm.Observer.new(p, first, SCENES)
-    let outcome = try follow(p, request, first + SCENES, mut observer)
-    if observer.scenes.is_empty() && outcome is .Err(refusal) { fail Refusal { error: refusal.error.clone() } }
+    let outcome = try p.follow(request_of(request)?, wasm.Budget { steps: first + SCENES }, mut observer)
+    if observer.scenes.is_empty() && outcome is .Err(halt) { fail Refusal { error: halt.why.clone() } }
     std.json.encode(observer.scenes)
 }

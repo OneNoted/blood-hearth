@@ -44,16 +44,15 @@ priv fn read_names(section: Reader, fallback: Vec<str>) -> Vec<str> fails { Erro
     labels
 }
 
-priv fn visible(name: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(name.len())
-    for i in 0..name.len() {
-        let b = name.byte(i)
-        if b >= 32 && b != 127 { out.push_byte(b) } else {
+pub fn visible(text: str) -> str {
+    let out = std.text.Builder.with_capacity(text.len())
+    for c in text.chars() {
+        if c >= 32 && (c < 127 || c >= 160) { let _ = out.push_scalar(c) } else {
             out.push_str("\\x")
-            out.push_hex(b.to_u64(), 2, .Lower)
+            out.push_hex(c.to_u64(), 2, .Lower)
         }
     }
-    out.into_str() ?? name.clone()
+    out.finish()
 }
 
 priv fn unmangled(symbol: str) -> str {

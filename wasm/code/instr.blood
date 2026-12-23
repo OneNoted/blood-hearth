@@ -66,10 +66,10 @@ pub enum Instr {
 }
 
 pub struct Body {
-    pub instrs: Vec<Instr>
-    pub offsets: Vec<u32>
-    pub depths: Vec<u32>
-    pub jumps: u32
+    pub instrs: Vec<Instr> = []
+    pub offsets: Vec<u32> = []
+    pub depths: Vec<u32> = []
+    pub jumps: u32 = 0
 }
 
 priv fn Body.reserve(mut b: Body, n: u32) -> u32 {
@@ -78,9 +78,16 @@ priv fn Body.reserve(mut b: Body, n: u32) -> u32 {
     first
 }
 
+pub fn Body.new() -> Body { Body {} }
+
 pub fn Body.decode(src: [u8], span: Span) -> Body fails { Error } {
+    let body = Body.new()
+    body.read(src, span)?
+    body
+}
+
+pub fn Body.read(mut body: Body, src: [u8], span: Span) fails { Error } {
     let r = Reader.over(src, span)
-    let body = Body { instrs: [], offsets: [], depths: [], jumps: 0 }
     let open: u64 = 1
     while open > 0 {
         let at = r.at
@@ -94,7 +101,6 @@ pub fn Body.decode(src: [u8], span: Span) -> Body fails { Error } {
         body.offsets.push(at.to_u32())
     }
     r.expect_end()?
-    body
 }
 
 priv fn read_instr(mut r: Reader, mut body: Body) -> Instr fails { Error } {

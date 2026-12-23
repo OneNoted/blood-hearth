@@ -1,6 +1,7 @@
 namespace wasm
 
 priv const SHOWN: u64 = 8
+priv const INDENTED: u64 = 32
 
 pub struct Tracer {
     pub text: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -17,7 +18,8 @@ impl Watch for Tracer {
     fn on_step(mut t: Tracer, now: Moment, code: Code, stack: [u64], base: u64, height: u64) {
         if now.step < t.first || now.step >= t.last { return }
         let floor = base + code.locals.to_u64()
-        t.text.push_str("${now.step}  ${t.labels[now.function]}  @${code.body.offsets[now.pc]}  ${code.body.text(now.pc)}  [")
+        let indent = "  ".repeat(std.num.min(now.depth - 1, INDENTED))
+        t.text.push_str("${now.step}  $indent${t.labels[now.function]}  @${code.body.offsets[now.pc]}  ${code.body.text(now.pc)}  [")
         let shown = if height > floor + SHOWN { height - SHOWN } else { floor }
         let kinds = code.operand_kinds(now.pc, height - shown)
         if shown > floor { t.text.push_str("... ") }

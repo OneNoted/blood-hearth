@@ -77,9 +77,18 @@ pub fn Profile.new(p: Program, run: Run, meter: Meter) -> Profile fails { TooLar
     }
 }
 
-pub fn Inspection.new(
-    p: Program, run: Run, move recorder: Recorder, move stopped: Option<str> = .None,
-) -> Inspection fails { TooLarge } {
+pub fn Program.inspect(p: Program, request: Request) -> Inspection fails { Halt, TooLarge } {
+    let recorder = Recorder.new(p)
+    let outcome = try p.follow(request, Budget { steps: MAX_RECORDED_STEPS }, mut recorder)
+    let stopped: Option<str> = .None
+    let run = match move outcome {
+        .Ok(run) => run,
+        .Err(halt) => {
+            if recorder.offsets.is_empty() { fail halt }
+            stopped = .Some(halt.why)
+            recorder.cut_short(p)
+        },
+    }
     let profile = Profile.new(p, run, recorder.meter)?
     let results = [v.text() for v in run.results]
     Inspection { profile, calls: move recorder.calls, offsets: move recorder.offsets, results, stopped }

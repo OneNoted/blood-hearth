@@ -40,16 +40,42 @@ test "the page in the program is the page in web" {
     }
 }
 
-test "a report carries the recorded run and nothing that ends the script early" {
+priv fn reported(page: str) -> wasm.Inspection fails { std.NotFound, std.json.Bad } {
+    let start = PAGE.find("@@DATA@@")?
+    let rest = PAGE.len() - start - 8
+    let data = page[start..page.len() - rest].clone()
+    assert page.starts_with(PAGE[..start]) && page.ends_with(PAGE[start + 8..]) && !data.contains("<")
+    std.json.decode<wasm.Inspection>(data)?
+}
+
+test "a report carries the recorded run" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert launch(["report", "examples/scale.wasm", "distance", "-1", "1"]) == 0
-        let page = std.sys.Stdio.Capture.stdout_text()?
-        let start = PAGE.find("@@DATA@@")?
-        let rest = PAGE.len() - start - 8
-        let data = page[start..page.len() - rest].clone()
-        assert page.starts_with(PAGE[..start]) && page.ends_with(PAGE[start + 8..]) && !data.contains("<")
-        let decoded = std.json.decode<wasm.Inspection>(data)?
-        assert decoded.offsets.len() == 22 && decoded.calls.len() == 3 && decoded.profile.summary.steps == 22
+        let run = reported(std.sys.Stdio.Capture.stdout_text()?)?
+        assert run.offsets.len() == 22 && run.calls.len() == 3 && run.results == ["2"] && run.stopped is .None
+    }
+}
+
+test "a report shows a run that stopped up to its last step" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert launch(["report", "examples/logger.wasm", "mean"]) == 1
+        let run = reported(std.sys.Stdio.Capture.stdout_text()?)?
+        assert run.offsets.len() == 25 && (run.stopped ?? "").starts_with("division by zero")
+        assert std.sys.Stdio.Capture.stderr_text()?.starts_with("hearth: division by zero after 25 steps")
+    }
+}
+
+test "names in a module cannot end the script of a report or reach the terminal" {
+    let name = "</ScRiPt><&@@DATA@@"
+    let bytes: Vec<u8> = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x17\x01\x13"
+    bytes.push_bytes(name)
+    bytes.push_bytes(b"\0\0\x0a\x04\x01\x02\0\x0b")
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("odd.wasm", bytes)?
+        assert launch(["report", "odd.wasm", name.clone()]) == 0
+        assert reported(std.sys.Stdio.Capture.stdout_text()?)?.profile.functions[0].name == name
+        assert launch(["run", "odd.wasm", "\x1b[2J"]) == 1
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("\x1b")
     }
 }
 

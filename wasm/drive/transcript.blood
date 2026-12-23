@@ -32,7 +32,7 @@ pub fn Mismatch.text(m: Mismatch) -> str {
 
 pub fn Transcript.parse(text: str) -> Transcript fails { BadValue } {
     let rows = parse_rows(text)?
-    if rows.len() > MAX_ROWS { fail BadValue { why: "a transcript holds at most $MAX_ROWS rows" } }
+    if rows.len() > MAX_ROWS { fail BadValue { why: "a recording holds at most $MAX_ROWS rows" } }
     let events: Vec<Event> = Vec.with_capacity(rows.len())
     for i in 0..rows.len() {
         events.push(try { event(rows[i])? } catch { BadValue { why } => fail BadValue { why: "row ${i + 1}: $why" } })

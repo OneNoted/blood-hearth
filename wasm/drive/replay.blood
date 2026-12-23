@@ -31,7 +31,7 @@ pub fn Program.replay<W: Watch>(p: Program, t: Transcript, budget: Budget, mut w
         tape.check_return(p, function, vm.results())?
         calls += 1
     }
-    if calls == 0 { fail Mismatch { row: 1, at: 0, why: "the transcript has no calls" } }
+    if calls == 0 { fail Mismatch { row: 1, at: 0, why: "the recording has no calls" } }
     Run { totals: Totals { calls, imports: tape.imports, steps: vm.steps }, spans: move spans, results: [] }
 }
 
@@ -49,15 +49,15 @@ priv fn Tape.answer(mut t: Tape, p: Program, mut vm: Instance, host: u32, at: u6
     let row = t.next + 1
     let label = p.module.labels[host]
     let sig = p.module.signature(host)
-    if t.next == t.script.events.len() { fail Mismatch { row, at, why: "$label is called, but the transcript ends" } }
+    if t.next == t.script.events.len() { fail Mismatch { row, at, why: "$label is called, but the recording ends" } }
     let .Import { module, field, args, results } = t.script.events[t.next] else {
-        fail Mismatch { row, at, why: "$label is called, but the transcript has no import here" }
+        fail Mismatch { row, at, why: "$label is called, but the recording has no import here" }
     }
     if p.routines[host] is .Host(import) && (p.module.imports[import].module != module || p.module.imports[import].field != field) {
-        fail Mismatch { row, at, why: "$label is called, but the transcript has $module.$field" }
+        fail Mismatch { row, at, why: "$label is called, but the recording has $module.$field" }
     }
     compare(args, sig.params, vm.arguments(sig.params.len()), "argument", row, at)?
-    let reply = bits_of(results, sig.results, "results", row, at)?
+    let reply = bits_of(results, sig.results, "result", row, at)?
     t.next += 1
     t.imports += 1
     t.transfer(mut vm, at)?
@@ -107,14 +107,14 @@ priv fn reachable(vm: Instance, patch: Patch, row: u64, at: u64, mut size: u64) 
 
 priv fn Tape.check_return(mut t: Tape, p: Program, function: u32, found: [u64]) fails { Mismatch } {
     let row = t.next + 1
-    if t.next == t.script.events.len() { fail Mismatch { row, at: 0, why: "expected a return, but the transcript ends" } }
+    if t.next == t.script.events.len() { fail Mismatch { row, at: 0, why: "expected a return, but the recording ends" } }
     let .Return { results } = t.script.events[t.next] else { fail Mismatch { row, at: 0, why: "expected a return" } }
     compare(results, p.module.signature(function).results, found, "result", row, 0)?
     t.next += 1
 }
 
 priv fn bits_of(words: [str], types: [ValType], what: str, row: u64, at: u64) -> Vec<u64> fails { Mismatch } {
-    if words.len() != types.len() { fail Mismatch { row, at, why: "expected ${types.len()} $what, got ${words.len()}" } }
+    if words.len() != types.len() { fail Mismatch { row, at, why: "expected ${counted(types.len(), what)}, got ${words.len()}" } }
     let bits: Vec<u64> = []
     for i in 0..types.len() {
         bits.push(try { Value.parse(words[i], types[i])?.bits } catch { BadValue { why } => fail Mismatch { row, at, why } })
@@ -123,10 +123,10 @@ priv fn bits_of(words: [str], types: [ValType], what: str, row: u64, at: u64) ->
 }
 
 priv fn compare(words: [str], types: [ValType], found: [u64], what: str, row: u64, at: u64) fails { Mismatch } {
-    let expected = bits_of(words, types, "${what}s", row, at)?
+    let expected = bits_of(words, types, what, row, at)?
     for i in 0..types.len() {
         let want = Value { kind: types[i], bits: expected[i] }
         let got = Value { kind: types[i], bits: found[i] }
-        if !want.same(got) { fail Mismatch { row, at, why: "$what $i is ${got.text()}, the transcript has ${want.text()}" } }
+        if !want.same(got) { fail Mismatch { row, at, why: "$what $i is ${got.text()}, the recording has ${want.text()}" } }
     }
 }

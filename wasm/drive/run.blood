@@ -30,7 +30,7 @@ pub struct Crash {
 
 pub fn Crash.text(c: Crash, p: Program) -> str {
     let out = c.trap.fault.text(p)
-    if c.steps > 0 { out.push(" after ${c.steps} steps") }
+    if c.steps > 0 { out.push(" after ${counted(c.steps, "step")}") }
     if c.trace.is_empty() && c.trap.at > 0 { out.push(", byte ${c.trap.at}") }
     let shown = std.num.min(16, c.trace.len())
     for site in c.trace.view_of()[..shown] {
@@ -52,7 +52,7 @@ pub fn Instance.crash(vm: Instance, p: Program, trap: Trap) -> Crash {
 pub fn Program.arguments(p: Program, function: u32, words: [str]) -> Vec<u64> fails { BadValue } {
     let params = p.module.signature(function).params.view_of()
     if words.len() != params.len() {
-        fail BadValue { why: "expected arguments ${type_list(params)}, got ${words.len()}" }
+        fail BadValue { why: "expected ${counted(params.len(), "argument")} ${type_list(params)}, got ${words.len()}" }
     }
     let args: Vec<u64> = []
     for i in 0..params.len() { args.push(Value.parse(words[i], params[i])?.bits) }

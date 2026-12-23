@@ -44,8 +44,8 @@ pub enum Command {
     Replay {
         limit: Limit
         file: Input
-        @cli.Command(positional: true, help: "The transcript as JSON")
-        transcript: str
+        @cli.Command(positional: true, help: "The recording as JSON")
+        recording: str
     }
     @cli.Command(help: "Count instructions per function for a call or a recording")
     Profile {
@@ -86,15 +86,18 @@ pub struct Call {
 
 @derive(cli.Command)
 pub struct Subject {
-    @cli.Command(value_name: "TRANSCRIPT", help: "Follow this recording instead of a call")
+    @cli.Command(value_name: "RECORDING", help: "Follow this recording instead of a call")
     replay: Option<str>
-    @cli.Command(positional: true, help: "The exported function")
+    @cli.Command(positional: true, conflicts: "replay", help: "The exported function")
     export: Option<str>
     @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
     args: Vec<str>
 }
 
-pub struct Refusal { pub why: str }
+pub struct Refusal {
+    pub why: str
+    pub status: u8 = 1
+}
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { launch(std.os.args()) }
 
@@ -106,9 +109,10 @@ fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         carry_out(command)?
         0
     } catch {
-        Refusal { why } => {
-            std.sys.Stdio.eprintln("hearth: $why")
-            1
+        Refusal { why, status } => {
+            let lines = [wasm.visible(line) for line in why.lines()]
+            std.sys.Stdio.eprintln("hearth: ${std.text.join(lines, "\n")}")
+            status
         },
         std.sys.IoError { path, kind } => {
             if kind is .BrokenPipe { return 0 }

@@ -130,7 +130,7 @@ test "a trace can start late and end early" {
     let tracer = Tracer.new(program, 3, 2)
     let _ = program.run("a", [], Budget {}, mut tracer)?
     let lines = tracer.text.to_str()?.lines()
-    assert lines == ["3  a  @41  call 0  [21]", "4  #0  @32  i32.const 21  []"]
+    assert lines == ["3  a  @41  call 0  [21]", "4    #0  @32  i32.const 21  []"]
 }
 
 priv fn sized(bytes: Vec<u8>) -> Vec<u8> {
@@ -164,4 +164,17 @@ test "a report lists idle functions unless the module is large" {
     nops.push_bytes([65, 7, 11])
     let large = beside(nops)?
     assert large.functions[0].code.len() == 2 && large.functions[1].code.is_empty() && large.instructions == 100_004
+}
+
+test "a report that would grow too large is refused" {
+    let ops: Vec<u8> = [0, 65, 7, 15]
+    ops.append_move(Vec.filled(700_000, 1))
+    ops.push(11)
+    let payload: Vec<u8> = [1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0, 10]
+    let bodies: Vec<u8> = [1]
+    bodies.push_bytes(sized(ops))
+    payload.push_bytes(sized(bodies))
+    let program = Program.load(module_of(payload))?
+    let call = Request.Call { export: "a", args: [] }
+    assert try { let _ = program.inspect(call)?; false } catch { TooLarge {} => true, _ => ? }
 }

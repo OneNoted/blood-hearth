@@ -30,6 +30,7 @@ test "without names a function keeps its index and an import its source" {
 
 test "control characters in names cannot reach a terminal" {
     assert Module.parse(named([1, 7, 1, 0, 4, 27, 91, 50, 74]))?.labels == ["\\x1b[2J"]
+    assert visible("\u{9b}2J é") == "\\x9b2J é"
 }
 
 test "names made by the Blood compiler lose their package and hash" {

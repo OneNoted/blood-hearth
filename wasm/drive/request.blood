@@ -1,0 +1,21 @@
+namespace wasm
+
+pub enum Request {
+    Call { export: str, args: Vec<str> }
+    Recording { transcript: Transcript }
+}
+
+pub struct Halt { pub why: str }
+
+pub fn Program.follow<W: Watch>(p: Program, request: Request, budget: Budget, mut watch: W) -> Run fails { Halt } {
+    try {
+        match request {
+            .Call { export, args } => p.run(export, args, budget, mut watch)?,
+            .Recording(transcript) => p.replay(transcript, budget, mut watch)?,
+        }
+    } catch {
+        BadValue { why } => fail Halt { why },
+        Mismatch { row, at, why } => fail Halt { why: Mismatch { row, at, why }.text() },
+        crash => fail Halt { why: crash.text(p) },
+    }
+}

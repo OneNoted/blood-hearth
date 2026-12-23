@@ -34,6 +34,8 @@ priv fn type_list(types: [ValType]) -> str {
     "(${std.text.join(names, ", ")})"
 }
 
+pub fn counted(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+
 @derive(Copy)
 pub struct Limits {
     pub min: u32
