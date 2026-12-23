@@ -65,7 +65,7 @@ pub fn Program.find(p: Program, name: str) -> u32 fails { BadValue } {
 
 pub fn Program.values(p: Program, function: u32, bits: [u64]) -> Vec<Value> {
     let results = p.module.signature(function).results.view_of()
-    [Value { type_: results[i], bits: bits[i] } for i in 0..results.len()]
+    [Value { kind: results[i], bits: bits[i] } for i in 0..results.len()]
 }
 
 pub fn text_of(values: [Value]) -> str {

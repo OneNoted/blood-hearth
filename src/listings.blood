@@ -16,7 +16,7 @@ fn item_text(m: wasm.Module, item: wasm.Item) -> str {
         .Func(i) => m.signature(i).text(),
         .Table(i) => "${m.tables[i].element.name()} ${m.tables[i].limits.text()}",
         .Memory(i) => m.memories[i].limits.text(),
-        .Global(i) => "${if m.globals[i].mutable { "mut " } else { "" }}${m.globals[i].type_.name()}",
+        .Global(i) => "${if m.globals[i].mutable { "mut " } else { "" }}${m.globals[i].kind.name()}",
     }
 }
 

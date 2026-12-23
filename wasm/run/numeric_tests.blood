@@ -55,9 +55,9 @@ priv fn applying(op: Operator) -> Vec<u8> {
     module_of(payload)
 }
 
-priv fn observed(vm: Instance, outcome: Result<(), Trap>, type_: ValType) -> str {
+priv fn observed(vm: Instance, outcome: Result<(), Trap>, kind: ValType) -> str {
     if outcome is .Err(trap) { return if trap.fault is .DivideByZero { "zero" } else { "range" } }
-    let value = Value { type_, bits: vm.results()[0] }
+    let value = Value { kind, bits: vm.results()[0] }
     if value.is_nan() { return "nan" }
     let digits: Vec<u8> = []
     digits.push_hex(value.bits, 1, .Lower)

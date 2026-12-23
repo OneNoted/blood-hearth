@@ -11,7 +11,7 @@ pub struct Tracer {
 }
 
 pub fn Tracer.new(p: Program, first: u64, lines: u64) -> Tracer {
-    Tracer { labels: p.module.labels.clone(), first, last: first + lines }
+    Tracer { labels: p.module.labels.clone(), first, last: first.saturating_add(lines) }
 }
 
 priv fn Tracer.learn(mut t: Tracer, height: u64, top: Option<ValType>) {
@@ -33,7 +33,7 @@ impl Watch for Tracer {
         for i in shown..height {
             if i > shown { t.text.push_byte(' ') }
             t.text.push_str(match t.types[i] {
-                .Some(type_) => Value { type_, bits: stack[i] }.text(),
+                .Some(kind) => Value { kind, bits: stack[i] }.text(),
                 .None => std.text.show(stack[i]),
             })
         }

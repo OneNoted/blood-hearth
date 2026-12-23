@@ -125,8 +125,8 @@ priv fn bits_of(words: [str], types: [ValType], what: str, row: u64, at: u64) ->
 priv fn compare(words: [str], types: [ValType], found: [u64], what: str, row: u64, at: u64) fails { Mismatch } {
     let expected = bits_of(words, types, "${what}s", row, at)?
     for i in 0..types.len() {
-        let want = Value { type_: types[i], bits: expected[i] }
-        let got = Value { type_: types[i], bits: found[i] }
+        let want = Value { kind: types[i], bits: expected[i] }
+        let got = Value { kind: types[i], bits: found[i] }
         if !want.same(got) { fail Mismatch { row, at, why: "$what $i is ${got.text()}, the transcript has ${want.text()}" } }
     }
 }

@@ -24,6 +24,9 @@ pub enum Pause {
     Host { function: u32, at: u64 }
 }
 
+@derive(Copy)
+priv enum Side { Host, Guest }
+
 pub struct Instance {
     pub memory: Vec<u8>
     pub globals: Vec<u64>
@@ -109,7 +112,7 @@ pub fn Instance.call<W: Watch>(mut vm: Instance, p: Program, function: u32, args
     vm.unwind()
     vm.reserve(args.len())
     for arg in args { vm.push(arg) }
-    if vm.enter(p, function, 0, mut watch)? { return .Host { function, at: 0 } }
+    if vm.enter(p, function, 0, mut watch)? is .Host { return .Host { function, at: 0 } }
     vm.resume(p, mut watch)?
 }
 
@@ -137,10 +140,10 @@ pub fn Instance.charge(mut vm: Instance, work: u64) fails { Fault } {
     vm.budget.work -= work
 }
 
-priv fn Instance.enter<W: Watch>(mut vm: Instance, p: Program, function: u32, at: u64, mut watch: W) -> bool fails { Trap } {
+priv fn Instance.enter<W: Watch>(mut vm: Instance, p: Program, function: u32, at: u64, mut watch: W) -> Side fails { Trap } {
     watch.on_call(function, at, vm.steps)
     match p.routines[function] {
-        .Host(_) => true,
+        .Host(_) => .Host,
         .Opaque(gap) => fail Trap { at: p.gaps[gap].at, fault: .Gap(gap) },
         .Guest(index) => {
             let code = p.codes[index]
@@ -153,7 +156,7 @@ priv fn Instance.enter<W: Watch>(mut vm: Instance, p: Program, function: u32, at
             for i in vm.height..floor { vm.stack[i] = 0 }
             vm.height = floor
             vm.frames.push(Frame { function, pc: 0, base })
-            false
+            .Guest
         },
     }
 }
@@ -165,7 +168,7 @@ priv fn Instance.resume<W: Watch>(mut vm: Instance, p: Program, mut watch: W) ->
         match vm.execute(p, code, frame, mut watch)? {
             .Call(function) => {
                 let at = code.body.offsets[vm.frames[vm.frames.len() - 1].pc - 1].to_u64()
-                if vm.enter(p, function, at, mut watch)? { return .Host { function, at } }
+                if vm.enter(p, function, at, mut watch)? is .Host { return .Host { function, at } }
             },
             .Return => {
                 let results = code.results.to_u64()

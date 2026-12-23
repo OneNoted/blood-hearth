@@ -54,8 +54,8 @@ test "exports need unique names and existing items" {
 }
 
 test "every function has exactly one body" {
-    assert parse_error([1, 4, 1, 96, 0, 0, 3, 2, 1, 0]).contains("fewer bodies than functions")
-    assert parse_error([10, 4, 1, 2, 0, 11]).contains("more bodies than functions")
+    assert parse_error([1, 4, 1, 96, 0, 0, 3, 2, 1, 0]).contains("the functions have no bodies")
+    assert parse_error([10, 4, 1, 2, 0, 11]).contains("1 bodies for 0 functions")
     assert parse_error([1, 2, 0, 0]).contains("trailing bytes")
 }
 

@@ -11,7 +11,7 @@ pub struct Context {
 pub fn Context.new(m: Module) -> Context {
     let shapes = m.types.clone()
     shapes.push(Signature { params: [], results: [] })
-    for type_ in SINGLE { shapes.push(Signature { params: [], results: [type_] }) }
+    for kind in SINGLE { shapes.push(Signature { params: [], results: [kind] }) }
     let declared: Vec<bool> = Vec.filled(m.functions.len(), false)
     for e in m.exports { if e.item is .Func(i) { declared[i] = true } }
     for g in m.globals { if g.init is .Some(.Func(i)) { declared[i] = true } }
@@ -26,7 +26,7 @@ priv fn Context.shape(x: Context, t: BlockType) -> u32 {
     match t {
         .Func(sig) => sig,
         .Empty => own.to_u32(),
-        .Value(type_) => (own + 1 + (std.slice.find_index(SINGLE) { t => t == type_ } ?? 0)).to_u32(),
+        .Value(kind) => (own + 1 + (std.slice.find_index(SINGLE) { t => t == kind } ?? 0)).to_u32(),
     }
 }
 
@@ -48,7 +48,7 @@ priv enum Target { Start(u32), End(u32) }
 @derive(Copy)
 priv struct TypeRun {
     end: u32
-    type_: ValType
+    kind: ValType
 }
 
 pub struct Checker {
@@ -70,10 +70,10 @@ pub fn Checker.check(mut c: Checker, x: Context, sig: u32, d: Definition) -> Cod
     c.known(params)?
     c.known(results)?
     c.locals.clear()
-    for type_ in params { c.declare(1, type_) }
+    for kind in params { c.declare(1, kind) }
     for run in d.locals {
-        c.known([run.type_])?
-        c.declare(run.count, run.type_)
+        c.known([run.kind])?
+        c.declare(run.count, run.kind)
     }
     let body = Body.decode(x.module.bytes, d.code)?
     c.stack.clear()
@@ -95,8 +95,8 @@ pub fn Checker.check(mut c: Checker, x: Context, sig: u32, d: Definition) -> Cod
     }
 }
 
-priv fn Checker.declare(mut c: Checker, count: u32, type_: ValType) {
-    if count > 0 { c.locals.push(TypeRun { end: c.local_count() + count, type_ }) }
+priv fn Checker.declare(mut c: Checker, count: u32, kind: ValType) {
+    if count > 0 { c.locals.push(TypeRun { end: c.local_count() + count, kind }) }
 }
 
 priv fn Checker.local_count(c: Checker) -> u32 {
@@ -106,15 +106,15 @@ priv fn Checker.local_count(c: Checker) -> u32 {
 priv fn Checker.local(c: Checker, index: u32) -> ValType fails { Error } {
     let run = std.slice.partition_point(c.locals) { run => run.end <= index }
     if run == c.locals.len() { fail c.invalid("local $index does not exist") }
-    c.locals[run].type_
+    c.locals[run].kind
 }
 
 priv fn Checker.invalid(c: Checker, move why: str) -> Error { .Invalid { at: c.at, why } }
 
 priv fn Checker.known(mut c: Checker, types: [ValType]) fails { Error } {
     c.charge(types.len())?
-    for type_ in types {
-        if type_ is .V128 { fail .Unsupported { at: c.at, why: "SIMD values" } }
+    for kind in types {
+        if kind is .V128 { fail .Unsupported { at: c.at, why: "SIMD values" } }
     }
 }
 
@@ -123,7 +123,7 @@ priv fn Checker.charge(mut c: Checker, types: u64) fails { Error } {
     if c.work > MAX_WORK { fail .Unsupported { at: c.at, why: "a module whose types take this long to check" } }
 }
 
-priv fn Checker.push(mut c: Checker, type_: ValType) { c.stack.push(.Some(type_)) }
+priv fn Checker.push(mut c: Checker, kind: ValType) { c.stack.push(.Some(kind)) }
 
 priv fn Checker.pop_any(mut c: Checker) -> Option<ValType> fails { Error } {
     let scope = c.scopes[c.scopes.len() - 1]
@@ -140,7 +140,7 @@ priv fn Checker.pop(mut c: Checker, expected: ValType) fails { Error } {
 
 priv fn Checker.push_all(mut c: Checker, types: [ValType]) fails { Error } {
     c.charge(types.len())?
-    for type_ in types { c.push(type_) }
+    for kind in types { c.push(kind) }
 }
 
 priv fn Checker.pop_all(mut c: Checker, types: [ValType]) fails { Error } {
@@ -154,9 +154,9 @@ priv fn Checker.kill(mut c: Checker) {
     c.stack.truncate(c.scopes[top].floor)
 }
 
-priv fn Checker.open(mut c: Checker, x: Context, opener: Opener, type_: BlockType, pc: u32) fails { Error } {
-    if type_ is .Func(sig) && sig >= x.module.types.len() { fail c.invalid("type $sig does not exist") }
-    let shape = x.shape(type_)
+priv fn Checker.open(mut c: Checker, x: Context, opener: Opener, block: BlockType, pc: u32) fails { Error } {
+    if block is .Func(sig) && sig >= x.module.types.len() { fail c.invalid("type $sig does not exist") }
+    let shape = x.shape(block)
     let params = x.shapes[shape].params.view_of()
     c.known(params)?
     c.known(x.shapes[shape].results)?
@@ -236,11 +236,11 @@ priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error
     match b.instrs[pc] {
         .Unreachable => c.kill(),
         .Nop => {},
-        .Block(type_) => c.open(x, .Block, type_, pc)?,
-        .Loop(type_) => c.open(x, .Loop, type_, pc)?,
-        .If { type_, jump } => {
+        .Block(block) => c.open(x, .Block, block, pc)?,
+        .Loop(block) => c.open(x, .Loop, block, pc)?,
+        .If { block, jump } => {
             c.pop(.I32)?
-            c.open(x, .If, type_, pc)?
+            c.open(x, .If, block, pc)?
             c.scopes[c.scopes.len() - 1].waiting.push(jump)
         },
         .Else { jump } => c.otherwise(x, pc, jump)?,
@@ -277,11 +277,11 @@ priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error
         .LocalGet(i) => c.push(c.local(i)?),
         .LocalSet(i) => c.pop(c.local(i)?)?,
         .LocalTee(i) => c.apply([c.local(i)?], c.local(i)?)?,
-        .GlobalGet(i) => c.push(c.global(x, i)?.type_),
+        .GlobalGet(i) => c.push(c.global(x, i)?.kind),
         .GlobalSet(i) => {
             let global = c.global(x, i)?
             if !global.mutable { fail c.invalid("global $i cannot change") }
-            c.pop(global.type_)?
+            c.pop(global.kind)?
         },
         .TableGet(i) => c.apply([.I32], c.table(x, i)?.element)?,
         .TableSet(i) => c.take([.I32, c.table(x, i)?.element])?,
@@ -302,11 +302,11 @@ priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error
         .ElemDrop(i) => { let _ = c.element(x, i)? },
         .Load(access, address) => {
             c.memory(x, address.align, access.power)?
-            c.apply([.I32], access.type_)?
+            c.apply([.I32], access.kind)?
         },
         .Store(access, address) => {
             c.memory(x, address.align, access.power)?
-            c.take([.I32, access.type_])?
+            c.take([.I32, access.kind])?
         },
         .MemorySize => {
             c.memory(x, 0, 0)?
@@ -341,9 +341,9 @@ priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error
         .Simd { .. } | .SimdMemory { .. } | .SimdBytes { .. } => {
             fail .Unsupported { at: c.at, why: "SIMD instruction ${b.instrs[pc].name()}" }
         },
-        .RefNull(type_) => {
-            if !type_.is_ref() { fail c.invalid("${type_.name()} is not a reference type") }
-            c.push(type_)
+        .RefNull(kind) => {
+            if !kind.is_ref() { fail c.invalid("${kind.name()} is not a reference type") }
+            c.push(kind)
         },
         .RefIsNull => {
             if c.pop_any()? is .Some(found) && !found.is_ref() { fail c.invalid("expected a reference, found ${found.name()}") }
@@ -372,7 +372,7 @@ priv fn Checker.call(mut c: Checker, x: Context, sig: u32) fails { Error } {
 
 priv fn Checker.select(mut c: Checker, named: Option<ValType>) fails { Error } {
     c.pop(.I32)?
-    if named is .Some(type_) { return c.apply([type_, type_], type_)? }
+    if named is .Some(kind) { return c.apply([kind, kind], kind)? }
     let second = c.pop_any()?
     let first = c.pop_any()?
     let chosen = first ?? second ?? {
@@ -396,7 +396,7 @@ priv fn Checker.table(c: Checker, x: Context, i: u32) -> Table fails { Error } {
 
 priv fn Checker.element(c: Checker, x: Context, i: u32) -> ValType fails { Error } {
     if i >= x.module.elements.len() { fail c.invalid("element segment $i does not exist") }
-    x.module.elements[i].type_
+    x.module.elements[i].kind
 }
 
 priv fn Checker.data(c: Checker, x: Context, i: u32) fails { Error } {

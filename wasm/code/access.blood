@@ -2,7 +2,7 @@ namespace wasm
 
 @derive(Copy)
 pub struct Access {
-    pub type_: ValType
+    pub kind: ValType
     pub power: u8
     pub narrow: Option<bool> = .None
 }
@@ -14,43 +14,43 @@ pub struct Address {
 }
 
 priv const LOADS: [Access; 14] = [
-    Access { type_: .I32, power: 2 },
-    Access { type_: .I64, power: 3 },
-    Access { type_: .F32, power: 2 },
-    Access { type_: .F64, power: 3 },
-    Access { type_: .I32, power: 0, narrow: .Some(true) },
-    Access { type_: .I32, power: 0, narrow: .Some(false) },
-    Access { type_: .I32, power: 1, narrow: .Some(true) },
-    Access { type_: .I32, power: 1, narrow: .Some(false) },
-    Access { type_: .I64, power: 0, narrow: .Some(true) },
-    Access { type_: .I64, power: 0, narrow: .Some(false) },
-    Access { type_: .I64, power: 1, narrow: .Some(true) },
-    Access { type_: .I64, power: 1, narrow: .Some(false) },
-    Access { type_: .I64, power: 2, narrow: .Some(true) },
-    Access { type_: .I64, power: 2, narrow: .Some(false) },
+    Access { kind: .I32, power: 2 },
+    Access { kind: .I64, power: 3 },
+    Access { kind: .F32, power: 2 },
+    Access { kind: .F64, power: 3 },
+    Access { kind: .I32, power: 0, narrow: .Some(true) },
+    Access { kind: .I32, power: 0, narrow: .Some(false) },
+    Access { kind: .I32, power: 1, narrow: .Some(true) },
+    Access { kind: .I32, power: 1, narrow: .Some(false) },
+    Access { kind: .I64, power: 0, narrow: .Some(true) },
+    Access { kind: .I64, power: 0, narrow: .Some(false) },
+    Access { kind: .I64, power: 1, narrow: .Some(true) },
+    Access { kind: .I64, power: 1, narrow: .Some(false) },
+    Access { kind: .I64, power: 2, narrow: .Some(true) },
+    Access { kind: .I64, power: 2, narrow: .Some(false) },
 ]
 
 priv const STORES: [Access; 9] = [
-    Access { type_: .I32, power: 2 },
-    Access { type_: .I64, power: 3 },
-    Access { type_: .F32, power: 2 },
-    Access { type_: .F64, power: 3 },
-    Access { type_: .I32, power: 0, narrow: .Some(false) },
-    Access { type_: .I32, power: 1, narrow: .Some(false) },
-    Access { type_: .I64, power: 0, narrow: .Some(false) },
-    Access { type_: .I64, power: 1, narrow: .Some(false) },
-    Access { type_: .I64, power: 2, narrow: .Some(false) },
+    Access { kind: .I32, power: 2 },
+    Access { kind: .I64, power: 3 },
+    Access { kind: .F32, power: 2 },
+    Access { kind: .F64, power: 3 },
+    Access { kind: .I32, power: 0, narrow: .Some(false) },
+    Access { kind: .I32, power: 1, narrow: .Some(false) },
+    Access { kind: .I64, power: 0, narrow: .Some(false) },
+    Access { kind: .I64, power: 1, narrow: .Some(false) },
+    Access { kind: .I64, power: 2, narrow: .Some(false) },
 ]
 
 pub fn Access.load_name(a: Access) -> str {
     match a.narrow {
-        .Some(signed) => "${a.type_.name()}.load${a.width()}_${sign(signed)}",
-        .None => "${a.type_.name()}.load",
+        .Some(signed) => "${a.kind.name()}.load${a.width()}_${sign(signed)}",
+        .None => "${a.kind.name()}.load",
     }
 }
 
 pub fn Access.store_name(a: Access) -> str {
-    if a.narrow is .None { "${a.type_.name()}.store" } else { "${a.type_.name()}.store${a.width()}" }
+    if a.narrow is .None { "${a.kind.name()}.store" } else { "${a.kind.name()}.store${a.width()}" }
 }
 
 @inline

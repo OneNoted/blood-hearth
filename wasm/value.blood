@@ -2,7 +2,7 @@ namespace wasm
 
 @derive(Copy)
 pub struct Value {
-    pub type_: ValType
+    pub kind: ValType
     pub bits: u64
 }
 
@@ -15,7 +15,7 @@ pub fn reference(function: u32) -> u64 { function.to_u64() + 1 }
 pub fn referent(bits: u64) -> Option<u32> { if bits == NULL { .None } else { .Some((bits - 1).to_u32()) } }
 
 pub fn Value.text(v: Value) -> str {
-    match v.type_ {
+    match v.kind {
         .I32 => "${v.bits.to_u32().to_i32()}",
         .I64 => "${v.bits.to_i64()}",
         .F32 => "${std.f32.from_bits(v.bits.to_u32())}",
@@ -30,40 +30,40 @@ pub fn Value.same(a: Value, b: Value) -> bool {
 }
 
 pub fn Value.is_nan(v: Value) -> bool {
-    match v.type_ {
+    match v.kind {
         .F32 => std.f32.from_bits(v.bits.to_u32()).is_nan(),
         .F64 => std.f64.from_bits(v.bits).is_nan(),
         _ => false,
     }
 }
 
-pub fn Value.parse(text: str, type_: ValType) -> Value fails { BadValue } {
-    let bits = match type_ {
+pub fn Value.parse(text: str, kind: ValType) -> Value fails { BadValue } {
+    let bits = match kind {
         .I32 => integer(text, 32)?,
         .I64 => integer(text, 64)?,
-        .F32 => (std.num.parse_f32(text) ?? fail not_a(text, type_)).to_bits().to_u64(),
-        .F64 => (std.num.parse_f64(text) ?? fail not_a(text, type_)).to_bits(),
-        _ => if text == "null" { NULL } else { fail not_a(text, type_) },
+        .F32 => (std.num.parse_f32(text) ?? fail not_a(text, kind)).to_bits().to_u64(),
+        .F64 => (std.num.parse_f64(text) ?? fail not_a(text, kind)).to_bits(),
+        _ => if text == "null" { NULL } else { fail not_a(text, kind) },
     }
-    Value { type_, bits }
+    Value { kind, bits }
 }
 
-priv fn not_a(text: str, type_: ValType) -> BadValue {
-    BadValue { why: "expected ${type_.name()}, got \"$text\"" }
+priv fn not_a(text: str, kind: ValType) -> BadValue {
+    BadValue { why: "expected ${kind.name()}, got \"$text\"" }
 }
 
 priv fn integer(text: str, bits: u64) -> u64 fails { BadValue } {
-    let type_: ValType = if bits == 32 { .I32 } else { .I64 }
+    let kind: ValType = if bits == 32 { .I32 } else { .I64 }
     let negative = text.starts_with("-")
     let unsigned: view str = if negative || text.starts_with("+") { text[1..] } else { text[0..] }
     let hexadecimal = unsigned.starts_with("0x") || unsigned.starts_with("0X")
     let digits: view str = if hexadecimal { unsigned[2..] } else { unsigned }
-    if digits.starts_with("+") { fail not_a(text, type_) }
+    if digits.starts_with("+") { fail not_a(text, kind) }
     let size = try { std.num.parse_u64_radix(digits, if hexadecimal { 16 } else { 10 })? } catch {
-        std.Malformed { .. } => fail not_a(text, type_),
-        std.Overflow => fail BadValue { why: "$text does not fit in ${type_.name()}" },
+        std.Malformed { .. } => fail not_a(text, kind),
+        std.Overflow => fail BadValue { why: "$text does not fit in ${kind.name()}" },
     }
     let limit = if negative { 1 << (bits - 1) } else { low_bits(bits) }
-    if size > limit { fail BadValue { why: "$text does not fit in ${type_.name()}" } }
+    if size > limit { fail BadValue { why: "$text does not fit in ${kind.name()}" } }
     if negative { 0u64.wrapping_sub(size) & low_bits(bits) } else { size }
 }

@@ -84,7 +84,7 @@ fn port(m: wasm.Module, i: wasm.Import) -> Port {
         .Func(index) => ("function", m.signature(index).text()),
         .Table(index) => ("table", m.tables[index].limits.text()),
         .Memory(index) => ("memory", m.memories[index].limits.text()),
-        .Global(index) => ("global", m.globals[index].type_.name()),
+        .Global(index) => ("global", m.globals[index].kind.name()),
     }
     Port { name: "${i.module}.${i.field}", kind, detail }
 }

@@ -13,7 +13,7 @@ pub enum Instr {
     Nop
     Block(BlockType)
     Loop(BlockType)
-    If { type_: BlockType, jump: u32 }
+    If { block: BlockType, jump: u32 }
     Else { jump: u32 }
     End
     Br { depth: u32, jump: u32 }
@@ -105,7 +105,7 @@ priv fn read_instr(mut r: Reader, mut body: Body) -> Instr fails { Error } {
         0x01 => .Nop,
         0x02 => .Block(r.block_type()?),
         0x03 => .Loop(r.block_type()?),
-        0x04 => .If { type_: r.block_type()?, jump: body.reserve(1) },
+        0x04 => .If { block: r.block_type()?, jump: body.reserve(1) },
         0x05 => .Else { jump: body.reserve(1) },
         0x0b => .End,
         0x0c => .Br { depth: r.u32()?, jump: body.reserve(1) },
@@ -207,15 +207,15 @@ pub fn Body.text(b: Body, pc: u64) -> str {
     }
     let name = instr.name()
     match instr {
-        .Block(type_) | .Loop(type_) | .If { type_, .. } => "$name${type_.text()}",
+        .Block(block) | .Loop(block) | .If { block, .. } => "$name${block.text()}",
         .Br { depth, .. } | .BrIf { depth, .. } => "$name $depth",
         .CallIndirect { sig, table } => "$name type=$sig table=$table",
         .Select(.Some(t)) => "$name ${t.name()}",
         .Load(_, address) | .Store(_, address) => "$name offset=${address.offset} align=${1u64 << address.align}",
         .I32Const(bits) => "$name ${bits.to_i32()}",
         .I64Const(bits) => "$name ${bits.to_i64()}",
-        .F32Const(bits) => "$name ${Value { type_: .F32, bits: bits.to_u64() }.text()}",
-        .F64Const(bits) => "$name ${Value { type_: .F64, bits }.text()}",
+        .F32Const(bits) => "$name ${Value { kind: .F32, bits: bits.to_u64() }.text()}",
+        .F64Const(bits) => "$name ${Value { kind: .F64, bits }.text()}",
         .RefNull(t) => "$name ${t.name()}",
         .TableInit { element, table } => "$name elem=$element table=$table",
         .TableCopy { to, from } => "$name dst=$to src=$from",

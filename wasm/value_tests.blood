@@ -1,7 +1,7 @@
 namespace wasm
 
-priv fn bits(text: str, type_: ValType) -> Option<u64> {
-    try { .Some(Value.parse(text, type_)?.bits) } catch { BadValue { .. } => .None }
+priv fn bits(text: str, kind: ValType) -> Option<u64> {
+    try { .Some(Value.parse(text, kind)?.bits) } catch { BadValue { .. } => .None }
 }
 
 test "integers may be written signed, unsigned or hexadecimal" {
@@ -30,12 +30,12 @@ test "floats and references read back as they print" {
 }
 
 test "results print in order and an empty list as unit" {
-    assert text_of([Value { type_: .I32, bits: 0xffff_ffff }, Value { type_: .I64, bits: 1 << 63 }]) == "-1 -9223372036854775808"
+    assert text_of([Value { kind: .I32, bits: 0xffff_ffff }, Value { kind: .I64, bits: 1 << 63 }]) == "-1 -9223372036854775808"
     assert text_of([]) == "()"
 }
 
 test "values are the same when their bits are, or when both are not a number" {
-    let nan = Value { type_: .F32, bits: 0x7fc0_0000 }
-    assert nan.same(Value { type_: .F32, bits: 0x7fc0_0001 })
+    let nan = Value { kind: .F32, bits: 0x7fc0_0000 }
+    assert nan.same(Value { kind: .F32, bits: 0x7fc0_0001 })
     assert !Value.parse("0.0", .F64)?.same(Value.parse("-0.0", .F64)?)
 }

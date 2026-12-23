@@ -6,106 +6,92 @@ const VERSION: str = "0.10.0"
 @cli.Command(name: "hearth", about: "Open, check, run and profile WebAssembly modules")
 pub enum Command {
     @cli.Command(help: "List the sections with their offsets and sizes")
-    Sections {
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-    }
+    Sections { file: Input }
     @cli.Command(help: "List what the module needs from its host")
-    Imports {
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-    }
+    Imports { file: Input }
     @cli.Command(help: "List what the module offers, with signatures")
-    Exports {
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-    }
+    Exports { file: Input }
     @cli.Command(help: "Print the instructions with their byte offsets")
     Disasm {
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
+        file: Input
         @cli.Command(positional: true, help: "Only this function, by name or index")
         function: Option<str>
     }
     @cli.Command(help: "Validate every function body")
-    Check {
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-    }
+    Check { file: Input }
     @cli.Command(help: "Call an exported function and print its results")
-    Run {
-        @cli.Command(help: "Stop after this many instructions", default: "100000000")
-        steps: u64
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-        @cli.Command(positional: true, help: "The exported function")
-        export: str
-        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
-        args: Vec<str>
-    }
+    Run { limit: Limit, file: Input, call: Call }
     @cli.Command(help: "Call an exported function and print every step")
     Trace {
-        @cli.Command(help: "Stop after this many instructions", default: "100000000")
-        steps: u64
+        limit: Limit
         @cli.Command(help: "First step to print", default: "0")
         from: u64
         @cli.Command(help: "How many steps to print", default: "2048")
         lines: u64
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-        @cli.Command(positional: true, help: "The exported function")
-        export: str
-        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
-        args: Vec<str>
+        file: Input
+        call: Call
     }
     @cli.Command(help: "Make the calls listed in a JSON file on one instance")
     Session {
-        @cli.Command(help: "Stop each call after this many instructions", default: "100000000")
-        steps: u64
+        limit: Limit
         @cli.Command(help: "Give every call an instance of its own")
         fresh: bool
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
+        file: Input
         @cli.Command(positional: true, help: "A JSON array of [export, argument, ...]")
         calls: str
     }
     @cli.Command(help: "Verify a recording of calls, imports and memory")
     Replay {
-        @cli.Command(help: "Stop after this many instructions", default: "100000000")
-        steps: u64
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
+        limit: Limit
+        file: Input
         @cli.Command(positional: true, help: "The transcript as JSON")
         transcript: str
     }
     @cli.Command(help: "Count instructions per function for a call or a recording")
     Profile {
-        @cli.Command(help: "Stop after this many instructions", default: "100000000")
-        steps: u64
+        limit: Limit
         @cli.Command(help: "Print every function and instruction as JSON")
         json: bool
-        @cli.Command(value_name: "TRANSCRIPT", help: "Profile this recording instead of a call")
-        replay: Option<str>
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-        @cli.Command(positional: true, help: "The exported function")
-        export: Option<str>
-        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
-        args: Vec<str>
+        file: Input
+        subject: Subject
     }
     @cli.Command(help: "Write a call or a recording as one offline HTML page")
     Report {
         @cli.Command(short: "o", value_name: "FILE", help: "Where to write the page (default: standard output)")
         output: Option<str>
-        @cli.Command(value_name: "TRANSCRIPT", help: "Show this recording instead of a call")
-        replay: Option<str>
-        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
-        module: str
-        @cli.Command(positional: true, help: "The exported function")
-        export: Option<str>
-        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
-        args: Vec<str>
+        file: Input
+        subject: Subject
     }
+}
+
+@derive(cli.Command)
+pub struct Input {
+    @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+    module: str
+}
+
+@derive(cli.Command, Copy)
+pub struct Limit {
+    @cli.Command(help: "Stop a call after this many instructions", default: "100000000")
+    steps: u64
+}
+
+@derive(cli.Command)
+pub struct Call {
+    @cli.Command(positional: true, help: "The exported function")
+    export: str
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+    args: Vec<str>
+}
+
+@derive(cli.Command)
+pub struct Subject {
+    @cli.Command(value_name: "TRANSCRIPT", help: "Follow this recording instead of a call")
+    replay: Option<str>
+    @cli.Command(positional: true, help: "The exported function")
+    export: Option<str>
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+    args: Vec<str>
 }
 
 pub struct Refusal { pub why: str }

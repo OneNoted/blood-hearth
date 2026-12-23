@@ -62,7 +62,7 @@ pub struct Memory {
 
 @derive(Copy)
 pub struct Global {
-    pub type_: ValType
+    pub kind: ValType
     pub mutable: bool
     pub init: Option<Init>
 }

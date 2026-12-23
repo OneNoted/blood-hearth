@@ -4,50 +4,50 @@ const MAX_INPUT: u64 = 67_108_864
 
 fn carry_out(command: Command) needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
     match command {
-        .Sections { module } => say(sections_text(parse(module)?))?,
-        .Imports { module } => say(imports_text(parse(module)?))?,
-        .Exports { module } => say(exports_text(parse(module)?))?,
-        .Disasm { module, function } => say(disassembly(parse(module)?, function)?)?,
-        .Check { module } => {
-            let program = load(module)?
+        .Sections { file } => say(sections_text(parse(file)?))?,
+        .Imports { file } => say(imports_text(parse(file)?))?,
+        .Exports { file } => say(exports_text(parse(file)?))?,
+        .Disasm { file, function } => say(disassembly(parse(file)?, function)?)?,
+        .Check { file } => {
+            let program = load(file)?
             say(check_text(program))?
             if !program.gaps.is_empty() { fail Refusal { why: "${program.gaps.len()} functions were not checked" } }
         },
-        .Run { module, export, args, steps } => {
-            let program = load(module)?
+        .Run { file, call, limit } => {
+            let program = load(file)?
             let quiet = wasm.Unwatched {}
-            let run = call(program, export, args, steps, mut quiet)?
+            let run = perform(program, call, limit.steps, mut quiet)?
             say("${wasm.text_of(run.results)}\n")?
         },
-        .Trace { module, export, args, steps, from, lines } => trace(load(module)?, export, args, steps, from, lines)?,
-        .Session { module, calls, fresh, steps } => {
-            let program = load(module)?
+        .Trace { file, call, limit, from, lines } => trace(load(file)?, call, limit.steps, from, lines)?,
+        .Session { file, calls, fresh, limit } => {
+            let program = load(file)?
             let rows = try { wasm.parse_rows(text_file(calls)?)? } catch {
                 wasm.BadValue { why } => fail Refusal { why: "$calls: $why" },
                 other => fail other,
             }
-            let lines = try { program.session(rows, fresh, wasm.Budget { steps })? } catch {
+            let lines = try { program.session(rows, fresh, wasm.Budget { steps: limit.steps })? } catch {
                 crash => fail Refusal { why: crash.text(program) },
             }
             for line in lines { say("$line\n")? }
         },
-        .Replay { module, transcript, steps } => {
-            let program = load(module)?
+        .Replay { file, transcript, limit } => {
+            let program = load(file)?
             let quiet = wasm.Unwatched {}
-            let run = replay(program, transcript, steps, mut quiet)?
+            let run = replay(program, transcript, limit.steps, mut quiet)?
             say("verified ${run.totals.calls} calls, ${run.totals.imports} imports, ${run.totals.steps} instructions\n")?
         },
-        .Profile { module, export, args, replay: transcript, json, steps } => {
-            let program = load(module)?
+        .Profile { file, subject, json, limit } => {
+            let program = load(file)?
             let meter = wasm.Meter.new(program)
-            let run = perform(program, export, args, transcript, steps, mut meter)?
+            let run = follow(program, subject, limit.steps, mut meter)?
             let profile = wasm.Profile.new(program, run, meter) ?? fail too_large()
             say(if json { "${std.json.encode(profile)}\n" } else { profile_text(profile) })?
         },
-        .Report { module, export, args, replay: transcript, output } => {
-            let program = load(module)?
+        .Report { file, subject, output } => {
+            let program = load(file)?
             let recorder = wasm.Recorder.new(program)
-            let run = perform(program, export, args, transcript, wasm.MAX_RECORDED_STEPS, mut recorder)?
+            let run = follow(program, subject, wasm.MAX_RECORDED_STEPS, mut recorder)?
             let page = report_page(wasm.Inspection.new(program, run, move recorder) ?? fail too_large())
             if output is .Some(path) { std.sys.Fs.write_atomic(path, page)? } else { say(page)? }
         },
@@ -66,18 +66,18 @@ fn text_file(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Refus
     read_file(path)?.into_str() ?? fail Refusal { why: "$path: not UTF-8 text" }
 }
 
-fn parse(path: str) -> wasm.Module needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
-    let bytes = read_file(path)?
-    try { wasm.Module.parse(move bytes)? } catch { problem => fail Refusal { why: "$path: ${problem.text()}" } }
+fn parse(file: Input) -> wasm.Module needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let bytes = read_file(file.module)?
+    try { wasm.Module.parse(move bytes)? } catch { problem => fail Refusal { why: "${file.module}: ${problem.text()}" } }
 }
 
-fn load(path: str) -> wasm.Program needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
-    let bytes = read_file(path)?
-    try { wasm.Program.load(move bytes)? } catch { problem => fail Refusal { why: "$path: ${problem.text()}" } }
+fn load(file: Input) -> wasm.Program needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let bytes = read_file(file.module)?
+    try { wasm.Program.load(move bytes)? } catch { problem => fail Refusal { why: "${file.module}: ${problem.text()}" } }
 }
 
-fn call<W: wasm.Watch>(p: wasm.Program, export: str, args: Vec<str>, steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
-    try { p.run(export, args, wasm.Budget { steps }, mut watch)? } catch {
+fn perform<W: wasm.Watch>(p: wasm.Program, call: Call, steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
+    try { p.run(call.export, call.args, wasm.Budget { steps }, mut watch)? } catch {
         wasm.BadValue { why } => fail Refusal { why },
         crash => fail Refusal { why: crash.text(p) },
     }
@@ -94,25 +94,25 @@ fn replay<W: wasm.Watch>(
     }
 }
 
-fn perform<W: wasm.Watch>(
-    p: wasm.Program, export: Option<str>, args: Vec<str>, transcript: Option<str>, steps: u64, mut watch: W,
+fn follow<W: wasm.Watch>(
+    p: wasm.Program, subject: Subject, steps: u64, mut watch: W,
 ) -> wasm.Run needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
-    match (transcript, export) {
-        (.Some(path), .None) => replay(p, path, steps, mut watch)?,
-        (.None, .Some(name)) => call(p, name, args, steps, mut watch)?,
-        _ => fail Refusal { why: "name an exported function or a transcript with --replay, not both" },
+    if subject.replay is .Some(path) && subject.export is .None { return replay(p, path, steps, mut watch)? }
+    if subject.export is .Some(export) && subject.replay is .None {
+        return perform(p, Call { export: export.clone(), args: subject.args.clone() }, steps, mut watch)?
     }
+    fail Refusal { why: "name an exported function or a transcript with --replay, not both" }
 }
 
 fn trace(
-    p: wasm.Program, export: str, args: Vec<str>, steps: u64, from: u64, lines: u64,
+    p: wasm.Program, call: Call, steps: u64, from: u64, lines: u64,
 ) needs { std.sys.Stdio } fails { Refusal, std.sys.IoError } {
     let tracer = wasm.Tracer.new(p, from, lines)
-    let outcome = try call(p, export, args, steps, mut tracer)
+    let outcome = try perform(p, call, steps, mut tracer)
     std.sys.Stdio.write_out(tracer.text)?
     match outcome {
         .Ok(run) => {
-            if run.totals.steps > from + lines { say("... ${run.totals.steps} steps in all\n")? }
+            if run.totals.steps > from.saturating_add(lines) { say("... ${run.totals.steps} steps in all\n")? }
             say("${wasm.text_of(run.results)}\n")?
         },
         .Err(refusal) => fail Refusal { why: refusal.why.clone() },
