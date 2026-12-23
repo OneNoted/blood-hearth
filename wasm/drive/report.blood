@@ -39,6 +39,8 @@ pub struct Inspection {
     pub profile: Profile
     pub calls: Vec<Call>
     pub offsets: Vec<u32>
+    pub results: Vec<str>
+    pub stopped: Option<str>
 }
 
 @derive(Copy)
@@ -75,7 +77,10 @@ pub fn Profile.new(p: Program, run: Run, meter: Meter) -> Profile fails { TooLar
     }
 }
 
-pub fn Inspection.new(p: Program, run: Run, move recorder: Recorder) -> Inspection fails { TooLarge } {
+pub fn Inspection.new(
+    p: Program, run: Run, move recorder: Recorder, move stopped: Option<str> = .None,
+) -> Inspection fails { TooLarge } {
     let profile = Profile.new(p, run, recorder.meter)?
-    Inspection { profile, calls: move recorder.calls, offsets: move recorder.offsets }
+    let results = [v.text() for v in run.results]
+    Inspection { profile, calls: move recorder.calls, offsets: move recorder.offsets, results, stopped }
 }

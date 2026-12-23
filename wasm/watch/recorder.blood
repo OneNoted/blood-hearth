@@ -20,6 +20,26 @@ pub struct Recorder {
 
 pub fn Recorder.new(p: Program) -> Recorder { Recorder { meter: Meter.new(p) } }
 
+pub fn Recorder.cut_short(mut r: Recorder, p: Program) -> Run {
+    let steps = r.offsets.len()
+    while !r.open.is_empty() { r.on_return(steps) }
+    let spans: Vec<Interval> = []
+    let imports: u64 = 0
+    let first_row: u64 = if p.module.start is .Some(_) { 0 } else { 1 }
+    for call in r.calls {
+        if call.parent == 0 {
+            let row = first_row + spans.len()
+            spans.push(Interval { row, index: call.index, start: call.start, stop: call.stop, imports: 0 })
+        }
+        if p.routines[call.index] is .Host(_) {
+            imports += 1
+            spans[spans.len() - 1].imports += 1
+        }
+    }
+    let calls = spans.len() + first_row - 1
+    Run { totals: Totals { calls, imports, steps }, spans: move spans, results: [] }
+}
+
 impl Watch for Recorder {
     fn on_step(mut r: Recorder, now: Moment, code: Code, stack: [u64], base: u64, height: u64) {
         r.meter.on_step(now, code, stack, base, height)

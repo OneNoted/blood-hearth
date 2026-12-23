@@ -29,9 +29,31 @@ test "a call and a recording can be inspected step by step" {
     provide { std.sys.Host } {
         let one = std.json.decode<wasm.Inspection>(answer(try inspect(example("scale.wasm")?, r#"["distance","-1","1"]"#)))?
         assert one.offsets.len() == 22 && one.calls.len() == 3 && one.profile.functions[0].calls == 2
-        let all = std.json.decode<wasm.Inspection>(answer(try replay(example("recorder.wasm")?, example("recorder.json")?)))?
+        assert one.results == ["2"] && one.stopped is .None
+        let all = std.json.decode<wasm.Inspection>(answer(try inspect(example("recorder.wasm")?, example("recorder.json")?)))?
         assert all.profile.summary == wasm.Totals { calls: 6, imports: 12, steps: 720 }
-        assert answer(try replay(example("recorder.wasm")?, example("interrupt.json")?)).contains("row 1: expected a call")
+        assert answer(try inspect(example("recorder.wasm")?, example("interrupt.json")?)).contains("row 1: expected a call")
+    }
+}
+
+test "a call that traps can be inspected up to the trap" {
+    provide { std.sys.Host } {
+        let walk = std.json.decode<wasm.Inspection>(answer(try inspect(example("logger.wasm")?, r#"["mean"]"#)))?
+        assert walk.results.is_empty() && walk.offsets.len() == 25 && walk.offsets[24] == 304
+        assert (walk.stopped ?? "").starts_with("division by zero after 25 steps")
+        assert walk.profile.spans.len() == 2 && walk.profile.spans[0].row == 0 && walk.profile.spans[1].stop == 25
+        assert answer(try inspect(example("logger.wasm")?, r#"["push","x"]"#)).starts_with(r#"{"error":"#)
+    }
+}
+
+test "a page can look at the operands and locals around a step" {
+    provide { std.sys.Host } {
+        let around = std.json.decode<Vec<wasm.Scene>>(answer(try peek(example("logger.wasm")?, r#"["mean"]"#, 20)))?
+        assert around.len() == 5
+        let last = around[4].operands.view_of()
+        assert last.len() == 2 && last[1].kind == "i32" && last[1].value == "0" && around[4].taken == 2
+        let device = std.json.decode<Vec<wasm.Scene>>(answer(try peek(example("recorder.wasm")?, example("recorder.json")?, 700)))?
+        assert device.len() == 20 && device[0].locals[0].value == "1"
     }
 }
 

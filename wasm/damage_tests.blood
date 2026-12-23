@@ -2,18 +2,21 @@ namespace wasm
 
 priv fn endures(bytes: Vec<u8>) -> bool {
     let program = try { Program.load(bytes.clone())? } catch { problem => return problem.text().len() > 0 }
-    let recorder = Recorder.new(program)
+    let limit = Budget { steps: 500, work: 100_000, pages: 2 }
     for export in program.module.exports {
         let .Func(function) = export.item else { continue }
         let zeros = [if t.is_ref() { "null" } else { "0" } for t in program.module.signature(function).params]
-        let stopped = try {
-            let run = program.run(export.name, zeros, Budget { steps: 500, work: 100_000, pages: 2 }, mut recorder)?
-            run.totals.steps > 500
-        } catch {
-            BadValue { why } => why.is_empty(),
-            crash => crash.text(program).is_empty(),
+        let recorder = Recorder.new(program)
+        let steps = try { program.run(export.name, zeros, limit, mut recorder)?.totals.steps } catch {
+            BadValue { .. } => return false,
+            crash => {
+                if crash.text(program).is_empty() { return false }
+                recorder.cut_short(program).totals.steps
+            },
         }
-        if stopped { return false }
+        let observer = Observer.new(program, 0, 64)
+        let _: Option<Run> = try program.run(export.name, zeros, limit, mut observer)
+        if steps > 500 || observer.scenes.len() != std.num.min(steps, 64) { return false }
     }
     for i in 0..program.codes.len() {
         for pc in 0..program.codes[i].body.instrs.len() { if program.codes[i].body.text(pc).is_empty() { return false } }

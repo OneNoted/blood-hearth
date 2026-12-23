@@ -1,0 +1,65 @@
+namespace wasm
+
+priv const SHOWN_SLOTS: u64 = 24
+
+@derive(std.Json)
+pub struct Slot {
+    pub kind: str
+    pub value: str
+}
+
+@derive(std.Json)
+pub struct Scene {
+    pub locals: Vec<Slot>
+    pub hidden_locals: u64
+    pub operands: Vec<Slot>
+    pub hidden_operands: u64
+    pub taken: u64
+}
+
+pub fn Value.slot(v: Value) -> Slot { Slot { kind: v.kind.name(), value: v.text() } }
+
+pub struct Observer {
+    pub scenes: Vec<Scene> = []
+    priv locals: Vec<Vec<ValType>>
+    priv first: u64
+    priv last: u64
+}
+
+pub fn Observer.new(p: Program, first: u64, count: u64) -> Observer {
+    let locals = [first_locals(p, i.to_u32()) for i in 0..p.routines.len()]
+    Observer { locals, first, last: first.saturating_add(count) }
+}
+
+priv fn first_locals(p: Program, function: u32) -> Vec<ValType> {
+    let params = p.module.signature(function).params.view_of()
+    let kinds = params[..std.num.min(SHOWN_SLOTS, params.len())].to_vec()
+    if p.module.functions[function].body is .Some(definition) {
+        for run in definition.locals {
+            let room = SHOWN_SLOTS - kinds.len()
+            kinds.append_move(Vec.filled(std.num.min(room, run.count.to_u64()), run.kind))
+        }
+    }
+    kinds
+}
+
+impl Watch for Observer {
+    fn on_step(mut o: Observer, now: Moment, code: Code, stack: [u64], base: u64, height: u64) {
+        if now.step < o.first || now.step >= o.last { return }
+        let count = code.locals.to_u64()
+        let floor = base + count
+        let hidden = (height - floor).saturating_sub(SHOWN_SLOTS)
+        let shown = floor + hidden
+        let kinds = o.locals[now.function].view_of()
+        let operands = code.operand_kinds(now.pc, height - shown)
+        let scene = Scene {
+            locals: [Value { kind: kinds[i], bits: stack[base + i] }.slot() for i in 0..kinds.len()],
+            hidden_locals: count - kinds.len(),
+            operands: [Value { kind: operands[i], bits: stack[shown + i] }.slot() for i in 0..operands.len()],
+            hidden_operands: hidden, taken: code.taken(now.pc),
+        }
+        o.scenes.push(scene)
+    }
+    fn on_call(mut _o: Observer, _function: u32, _at: u64, _step: u64) {}
+    fn on_return(mut _o: Observer, _step: u64) {}
+}

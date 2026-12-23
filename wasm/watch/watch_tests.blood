@@ -56,6 +56,40 @@ test "host calls take no steps but have a place" {
     for call in recorder.calls.view_of()[1..] { assert call.start == 5 || call.start == call.stop }
 }
 
+test "a recording that stops early closes the calls that are open" {
+    let program = Program.load(doubled_call())?
+    let recorder = Recorder.new(program)
+    let run: Option<Run> = try program.run("a", [], Budget { steps: 2 }, mut recorder)
+    assert run is .None
+    let part = recorder.cut_short(program)
+    assert part.totals == Totals { calls: 1, imports: 0, steps: 2 }
+    assert part.spans == [Interval { row: 1, index: 1, start: 0, stop: 2, imports: 0 }]
+    assert recorder.calls[0].stop == 2 && recorder.calls[1].start == 1 && recorder.calls[1].stop == 2
+    assert recorder.meter.tallies[1].total == 2 && recorder.meter.tallies[0].total == 1
+}
+
+test "an observer keeps the locals and operands of a few steps" {
+    let program = Program.load(sensor())?
+    let observer = Observer.new(program, 1, 3)
+    let _ = program.replay(Transcript.parse(RECORDING)?, Budget {}, mut observer)?
+    let seen = [
+        std.text.join([slot.value.clone() for slot in scene.operands], " ") for scene in observer.scenes
+    ]
+    assert seen == ["-4", "-3", "-3 1"]
+    assert observer.scenes[2].locals.len() == 1 && observer.scenes[2].locals[0].value == "-4"
+}
+
+test "an observer shows the first locals and the top operands" {
+    let ops: Vec<u8> = []
+    for _i in 0..30 { ops.push_bytes([65, 7]) }
+    ops.append_move(Vec.filled(29, 106))
+    let program = Program.load(body(ops))?
+    let observer = Observer.new(program, 30, 1)
+    let _ = program.run("a", [], Budget {}, mut observer)?
+    assert observer.scenes[0].operands.len() == 24 && observer.scenes[0].hidden_operands == 6
+    assert observer.scenes[0].locals.is_empty() && observer.scenes[0].hidden_locals == 0
+}
+
 test "startup is row zero of a profile" {
     let program = Program.load(seeded_by_start())?
     let quiet = Unwatched {}

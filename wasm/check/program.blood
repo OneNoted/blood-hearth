@@ -35,6 +35,22 @@ pub fn Code.operand_kinds(c: Code, pc: u64, count: u64) -> Vec<ValType> {
     kinds
 }
 
+pub fn Code.taken(c: Code, pc: u64) -> u64 {
+    if pc + 1 >= c.tops.len() { return 0 }
+    let now = c.tops[pc]
+    let next = c.tops[pc + 1]
+    let taken: u64 = 0
+    while now != next {
+        if now > next {
+            now = c.held[now].below
+            taken += 1
+        } else {
+            next = c.held[next].below
+        }
+    }
+    taken
+}
+
 @derive(Copy)
 pub enum Routine {
     Host { import: u32 }
