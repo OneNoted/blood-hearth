@@ -18,14 +18,15 @@ run = ["mkdir -p build", "blood build -o build/hearth"]
 description = "Copy the report page from web/ into the program"
 run = "web/page.sh blood > src/page.blood"
 
-[tasks.web]
-description = "Build the browser workbench in build/web"
+[tasks.site]
+description = "Build the web page in build/site"
 run = [
-    "mkdir -p build/web/examples",
-    "blood build hearth.web --opt z --target wasm32-unknown-unknown --emit cdylib -o build/web/hearth.wasm",
-    "web/page.sh html > build/web/report.html",
-    "cp web/index.html web/index.css web/index.js web/hearth.js web/inspect.css build/web/",
-    "cp examples/*.wasm examples/recorder.json build/web/examples/",
+    "rm -rf build/site",
+    "mkdir -p build/site/examples",
+    "blood build hearth.web --opt z --target wasm32-unknown-unknown --emit cdylib -o build/site/hearth.wasm",
+    "web/page.sh html > build/site/report.txt",
+    "cp -r site/* web/hearth.js web/walk.js build/site/",
+    "cp examples/*.wasm examples/recorder.json build/site/examples/",
 ]
 
 [tasks.guest]

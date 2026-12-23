@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearth: WebAssembly step debugger and profiler online</title>
+<meta name="description" content="Open a .wasm file, call an export and step through the run, forwards and back: every instruction, the stack, the locals and the cost. Nothing is uploaded.">
+<link rel="canonical" href="https://onenoted.github.io/blood-hearth/">
+<meta name="theme-color" content="#183047">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hearth">
+<meta property="og:title" content="Hearth: step through a WebAssembly file in your browser">
+<meta property="og:description" content="Open a .wasm file, call an export and walk the run one instruction at a time, with the stack, the locals and the cost of every function.">
+<meta property="og:url" content="https://onenoted.github.io/blood-hearth/">
+<meta property="og:image" content="https://onenoted.github.io/blood-hearth/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Hearth paused inside a WebAssembly run: a chart of nested calls, the current instruction and the values on the stack">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="fonts/recursive.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="walk.js">
+<link rel="modulepreload" href="explain.js">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-hearth/#program",
+      "name": "Hearth",
+      "url": "https://onenoted.github.io/blood-hearth/",
+      "image": "https://onenoted.github.io/blood-hearth/card.png",
+      "description": "Opens, validates, runs and profiles WebAssembly modules, and shows a run one instruction at a time with its stack and locals.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, any browser with WebAssembly",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Hearth source code",
+      "codeRepository": "https://github.com/OneNoted/blood-hearth",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-hearth/#program" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="band top">
+  <p class="brand"><svg aria-hidden="true" width="31" height="28" viewBox="0 0 31 28"><rect width="31" height="7" rx="1.5" fill="#4d9be0"/><rect x="4" y="10" width="19" height="7" rx="1.5" fill="#2bb3a6"/><rect x="14" y="20" width="13" height="7" rx="1.5" fill="#a98be8"/></svg>Hearth</p>
+  <nav aria-label="Project">
+    <a href="#install">Install</a>
+    <a href="https://github.com/OneNoted/blood-hearth/tree/master/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-hearth">Source</a>
+  </nav>
+</header>
+<main>
+<div class="band intro">
+  <h1>Step through a WebAssembly file</h1>
+  <p>Drop in a <code>.wasm</code> file, call a function and walk the run one instruction at a time, forwards or back. The file stays in your browser.</p>
+</div>
+
+<section id="bench" class="band bench" aria-label="WebAssembly stepper">
+  <form id="call">
+    <div class="source">
+      <label class="pick"><span>Example</span>
+        <select id="example">
+          <option value="chimes" selected>Chimes, counting by recursion</option>
+          <option value="scale">Scale, two tiny functions</option>
+          <option value="interchange">Interchange, loops and a switch</option>
+          <option value="faders">Faders, a C function pointer</option>
+          <option value="logger">Logger, a division by zero</option>
+          <option value="recorder">Recorder, C firmware played back</option>
+          <option id="own" value="own" hidden></option>
+        </select>
+      </label>
+      <label class="file">Open a .wasm file<input id="file" type="file" accept=".wasm,.json,application/wasm,application/json"></label>
+    </div>
+    <div class="expression">
+      <select id="export" aria-label="Exported function"></select><span aria-hidden="true">(</span><span id="args"></span><span aria-hidden="true">)</span>
+      <button id="run">Run</button>
+      <output id="answer" for="export args"></output>
+    </div>
+  </form>
+  <p id="about" role="status"></p>
+  <div id="timeline" tabindex="0" role="slider" aria-label="Position in the run" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+    <canvas id="chart"></canvas>
+  </div>
+  <div class="transport">
+    <div class="buttons">
+      <button id="play" class="main" type="button">Play</button>
+      <button id="back" type="button">Back</button>
+      <button id="step" type="button">Step</button>
+      <button id="over" type="button">Step over</button>
+      <button id="out" type="button">Step out</button>
+    </div>
+    <label class="speed"><span>Speed</span>
+      <select id="speed">
+        <option value="4">4 a second</option>
+        <option value="20" selected>20 a second</option>
+        <option value="400">400 a second</option>
+      </select>
+    </label>
+    <div class="buttons zoom">
+      <button id="inward" type="button">Zoom to this call</button>
+      <button id="whole" type="button">Whole run</button>
+    </div>
+    <p id="position"></p>
+  </div>
+  <noscript><p class="without">The stepper needs JavaScript and WebAssembly. Everything below reads without them.</p></noscript>
+</section>
+
+<div class="panes">
+  <section class="now" aria-label="Current instruction">
+    <p id="op"></p>
+    <p id="told"></p>
+    <p id="effect"></p>
+  </section>
+  <section class="code" aria-labelledby="routine">
+    <h2 id="routine">Function</h2>
+    <p id="path"></p>
+    <div id="listing" tabindex="0" role="group" aria-label="Instructions of this function"><div id="lines"></div></div>
+  </section>
+  <section class="stack" aria-labelledby="stack-title">
+    <h2 id="stack-title">Stack</h2>
+    <ol id="stack"></ol>
+  </section>
+  <section class="locals" aria-labelledby="locals-title">
+    <h2 id="locals-title">Locals</h2>
+    <table id="locals"></table>
+  </section>
+</div>
+
+<div class="ledger">
+  <section aria-labelledby="cost-title">
+    <h2 id="cost-title">Where the instructions went</h2>
+    <table id="cost"><thead><tr><th scope="col">Function</th><th scope="col">Own</th><th scope="col">With calls</th><th scope="col">Calls</th></tr></thead><tbody></tbody></table>
+    <p id="cost-note"></p>
+    <button id="save" type="button" disabled>Save this run as one HTML file</button>
+  </section>
+  <section aria-labelledby="file-title">
+    <h2 id="file-title">What the file is made of</h2>
+    <p id="size"></p>
+    <div id="parts" aria-hidden="true"></div>
+    <table id="sections"><thead><tr><th scope="col">Section</th><th scope="col">Starts at</th><th scope="col">Bytes</th></tr></thead><tbody></tbody></table>
+    <h3>What it asks of its host</h3>
+    <table id="imports"><tbody></tbody></table>
+  </section>
+</div>
+
+<article class="prose">
+<section class="wide">
+  <h2 class="bar one">The same tool on the command line</h2>
+  <p>Hearth is one program without dependencies. It has its own reader, validator and interpreter, so what you see comes from the bytes in the file and not from a browser’s engine.</p>
+  <div class="uses">
+    <div>
+      <h3>See why it trapped</h3>
+      <p>Print each step with the values on the stack. When a run stops, Hearth names the function, the byte and the instruction.</p>
+      <pre tabindex="0"><code><b>hearth trace --lines 3 examples/logger.wasm mean</b>
+0  boot  @181  call 1  []
+1  stamp  @168  i32.const 0  []
+2  stamp  @170  i32.const 0  [0]
+hearth: division by zero after 25 steps
+  in mean @304  i32.div_s</code></pre>
+    </div>
+    <div>
+      <h3>Count work instead of time</h3>
+      <p>A profile counts instructions, so it is the same on every machine and on every run. A test can compare it.</p>
+      <pre tabindex="0"><code><b>hearth profile examples/interchange.wasm cycle 6 4</b>
+46 steps, depth 4, 32 of 121 instructions visited
+
+       own     total     calls  function
+        26        48         3  gcd (i32, i32) -> (i32)
+        20        46         1  cycle (i32, i32) -> (i32)</code></pre>
+    </div>
+    <div>
+      <h3>Play back a device</h3>
+      <p>Firmware calls its host: a sensor, a clock, a radio. Write those calls down once as JSON, and Hearth answers them, checks every argument and compares the bytes that were sent.</p>
+      <pre tabindex="0"><code><b>hearth replay examples/recorder.wasm examples/recorder.json</b>
+verified 6 calls, 12 imports, 720 instructions</code></pre>
+    </div>
+    <div>
+      <h3>Hand somebody the run</h3>
+      <p>A report is a single HTML file with the call chart, the disassembly and every step. It opens offline and asks no server for anything.</p>
+      <pre tabindex="0"><code><b>hearth report -o chimes.html examples/chimes.wasm phrases 11</b></code></pre>
+    </div>
+  </div>
+  <p>There is also <code>sections</code>, <code>imports</code>, <code>exports</code>, <code>disasm</code>, <code>check</code>, <code>run</code> and <code>session</code>. The <a href="https://github.com/OneNoted/blood-hearth/blob/master/docs/commands.md">command guide</a> shows each of them on a real file.</p>
+</section>
+
+<section id="install">
+  <h2 class="bar two">Install it</h2>
+  <p>Download a program for Linux (x86-64 or arm64) or macOS (Apple silicon) from the <a href="https://github.com/OneNoted/blood-hearth/releases/latest">latest release</a>, unpack it and run it:</p>
+  <pre tabindex="0"><code><b>tar -xzf hearth-linux-x86_64.tar.gz</b>
+<b>hearth/hearth --help</b></code></pre>
+  <p>Or build it. Hearth is written in <a href="https://blood-lang.org">Blood</a>, so you need its compiler and Clang. The example files come with the source.</p>
+  <pre tabindex="0"><code><b>git clone https://github.com/OneNoted/blood-hearth</b>
+<b>cd blood-hearth</b>
+<b>mkdir -p build</b>
+<b>blood build -o build/hearth</b>
+<b>build/hearth run examples/chimes.wasm phrases 11</b>
+37</code></pre>
+</section>
+
+<section>
+  <h2 class="bar three">How it works</h2>
+  <p>The reader turns the file into sections and functions. The validator follows every path through a function once, works out the type of each value on the stack, and turns every branch into a jump with a fixed target. The interpreter then needs no checks for any of that: it runs one flat loop over the instructions.</p>
+  <p>Who watches the run is a type parameter of that loop. A plain call, a profile, a trace and the recording behind this page each get their own compiled copy of it, and the plain one pays nothing for the others. The page itself runs Hearth compiled to WebAssembly, about 160 KB when compressed. To go backwards it doesn’t undo anything. It keeps the list of steps and runs the call again up to the one you ask for.</p>
+  <p>Hearth’s results for 136 number instructions are compared with 9,754 answers of V8, the engine in Chrome, and thousands of damaged files are thrown at it in every test run. A bad file gets an error message with a byte offset.</p>
+</section>
+
+<section>
+  <h2 class="bar four">What it doesn’t do</h2>
+  <ul>
+    <li>SIMD instructions are listed but not run. A function that uses them is named, and the others still work.</li>
+    <li>A function that calls its host stops there, unless a recording answers. There is no WASI.</li>
+    <li>Threads, exceptions, tail calls, garbage collected types, 64-bit memory and several memories are not supported.</li>
+    <li>A walk covers the first 262,144 instructions of a run. The command line runs and profiles longer ones.</li>
+    <li>It reads function names from the file, but not source lines: DWARF and source maps are ignored.</li>
+  </ul>
+</section>
+
+<section class="more">
+  <h2 class="bar five">Related tools</h2>
+  <ul>
+    <li><a href="https://onenoted.github.io/blood-kestrel/">Kestrel</a> assembles, links and simulates small RISC-V firmware.</li>
+    <li><a href="https://onenoted.github.io/blood-spruce/">Spruce</a> is a scripting language whose debugger can rewind a finished program.</li>
+    <li><a href="https://github.com/OneNoted/blood-transfusions-boogaloo">The whole collection</a> has more programs written in Blood.</li>
+  </ul>
+</section>
+</article>
+</main>
+<footer>
+  <p><a href="https://github.com/OneNoted/blood-hearth">Hearth on GitHub</a> <a href="https://github.com/OneNoted/blood-hearth/tree/master/docs">Guides</a> <a href="https://github.com/OneNoted/blood-hearth/releases">Releases</a></p>
+</footer>
+</body>
+</html>
