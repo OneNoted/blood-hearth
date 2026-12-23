@@ -113,7 +113,7 @@ priv fn Checker.invalid(c: Checker, move why: str) -> Error { .Invalid { at: c.a
 
 priv fn Checker.known(c: Checker, types: [ValType]) fails { Error } {
     for type_ in types {
-        if type_ is .V128 { fail .Unsupported { at: c.at, why: "v128 values" } }
+        if type_ is .V128 { fail .Unsupported { at: c.at, why: "SIMD values" } }
     }
 }
 
@@ -337,6 +337,9 @@ priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error
         .FloatUnary(w, _) => c.apply([w.float()], w.float())?,
         .FloatBinary(w, _) => c.apply([w.float(), w.float()], w.float())?,
         .Convert(conversion) => c.apply([conversion.types().0], conversion.types().1)?,
+        .Simd { .. } | .SimdMemory { .. } | .SimdBytes { .. } => {
+            fail .Unsupported { at: c.at, why: "SIMD instruction ${b.instrs[pc].name()}" }
+        },
         .RefNull(type_) => {
             if !type_.is_ref() { fail c.invalid("${type_.name()} is not a reference type") }
             c.push(type_)

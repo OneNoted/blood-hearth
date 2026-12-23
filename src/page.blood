@@ -553,7 +553,7 @@ function renderCode() {
         fragment.append(row)
     }
     if (!view.code.length) {
-        const none = node("p","Every instruction ran. Turn off Unvisited only to see them.")
+        const none = node("p", routines[view.fn].code.length ? "Every instruction ran. Turn off Unvisited only to see them." : "This function never ran, so its code is left out.")
         none.className = "empty"
         fragment.append(none)
     }
@@ -574,7 +574,7 @@ function transport() {
     const s = scope()
     const c = calls[view.selected]
     const empty = !c || c.start === c.stop
-    const roots = profile.spans
+    const roots = profile.spans.filter(span => span.row > 0)
     text("heading", view.scope < 0 ?
         (roots.length === 1 ? names[roots[0].index] : number(profile.summary.calls) + " exported calls") :
         names[s.index] + " · Call " + number(s.id + 1))

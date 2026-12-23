@@ -60,6 +60,9 @@ pub enum Instr {
     TableGrow(u32)
     TableSize(u32)
     TableFill(u32)
+    Simd { op: u32, lane: Option<u8> }
+    SimdMemory { op: u32, lane: Option<u8>, address: Address }
+    SimdBytes { op: u32, first: u32 }
 }
 
 pub struct Body {
@@ -136,6 +139,7 @@ priv fn read_instr(mut r: Reader, mut body: Body) -> Instr fails { Error } {
         0xd1 => .RefIsNull,
         0xd2 => .RefFunc(r.u32()?),
         0xfc => extended(mut r, at)?,
+        0xfd => read_simd(mut r, mut body, at)?,
         _ => numeric(code) ?? fail .Unsupported { at, why: "instruction ${hex(code)}" },
     }
 }
@@ -218,6 +222,7 @@ pub fn Body.text(b: Body, pc: u64) -> str {
         .Call(i) | .LocalGet(i) | .LocalSet(i) | .LocalTee(i) | .GlobalGet(i) | .GlobalSet(i)
             | .TableGet(i) | .TableSet(i) | .RefFunc(i) | .MemoryInit(i) | .DataDrop(i) | .ElemDrop(i)
             | .TableGrow(i) | .TableSize(i) | .TableFill(i) => "$name $i",
+        .Simd { .. } | .SimdMemory { .. } | .SimdBytes { .. } => simd_text(b, instr),
         _ => name,
     }
 }
@@ -283,5 +288,6 @@ pub fn Instr.name(instr: Instr) -> str {
         .TableGrow(_) => "table.grow",
         .TableSize(_) => "table.size",
         .TableFill(_) => "table.fill",
+        .Simd { op, .. } | .SimdMemory { op, .. } | .SimdBytes { op, .. } => simd_name(op) ?? "simd",
     }
 }

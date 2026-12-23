@@ -55,3 +55,18 @@ test "broken and unknown instructions name their offset" {
         assert listing_error(other).contains("more than one memory")
     }
 }
+
+test "SIMD instructions are listed but not run" {
+    let bytes: Vec<u8> = [0xfd, 0, 4, 16, 0xfd, 21, 3, 0xfd, 84, 0, 1, 7, 0xfd, 110, 0xfd, 12]
+    for i in 0..16 { bytes.push(i.to_u8()) }
+    bytes.push_bytes([0xfd, 13])
+    for i in 0..16 { bytes.push((31 - i).to_u8()) }
+    bytes.push(11)
+    assert listing(bytes)? == [
+        "v128.load offset=16 align=16", "i8x16.extract_lane_s 3", "v128.load8_lane offset=1 align=1 7", "i8x16.add",
+        "v128.const i32x4 0x03020100 0x07060504 0x0b0a0908 0x0f0e0d0c",
+        "i8x16.shuffle 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16", "end",
+    ]
+    assert listing_error([0xfd, 154, 1, 11]).contains("0xfd 154")
+    assert refusal(body([0, 0xfd, 110])) == "byte 32: SIMD instruction i8x16.add (not supported)"
+}

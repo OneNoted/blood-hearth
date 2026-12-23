@@ -25,7 +25,7 @@ run = [
     "blood build hearth.web --opt z --target wasm32-unknown-unknown --emit cdylib -o build/web/hearth.wasm",
     "web/page.sh html > build/web/report.html",
     "cp web/index.html web/index.css web/index.js web/hearth.js web/inspect.css build/web/",
-    "cp examples/*.wasm build/web/examples/",
+    "cp examples/*.wasm examples/recorder.json build/web/examples/",
 ]
 
 [tasks.guest]

@@ -1,6 +1,7 @@
 namespace wasm
 
 priv const MAX_REPORT: u64 = 33_554_432
+priv const FULLY_LISTED: u64 = 100_000
 
 @derive(std.Json)
 pub struct Line {
@@ -44,6 +45,7 @@ pub struct Inspection {
 pub struct TooLarge {}
 
 pub fn Profile.new(p: Program, run: Run, meter: Meter) -> Profile fails { TooLarge } {
+    let list_all = p.instructions() <= FULLY_LISTED
     let size: u64 = 0
     let visited: u64 = 0
     let functions: Vec<FunctionReport> = Vec.with_capacity(p.routines.len())
@@ -53,7 +55,7 @@ pub fn Profile.new(p: Program, run: Run, meter: Meter) -> Profile fails { TooLar
         let signature = p.module.signature(i.to_u32()).text()
         size += 232 + 6 * name.len() + signature.len()
         let code: Vec<Line> = []
-        if p.code(i.to_u32()) is .Some(guest) {
+        if p.code(i.to_u32()) is .Some(guest) && (list_all || tally.calls > 0) {
             for pc in 0..tally.visits.len() {
                 let op = guest.body.text(pc)
                 size += 48 + op.len()
