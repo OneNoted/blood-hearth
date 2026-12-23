@@ -1,0 +1,105 @@
+namespace wasm
+
+const RECORDING: str = r#"[
+    ["call","y","-4"],["import","m","f","0xfffffffc","=>","-3"],["return","0xfffffffe"],
+    ["call","x","4"],["import","m","f","4","=>","7"],["return","7"]
+]"#
+
+priv fn totals(bytes: Vec<u8>, transcript: str, steps: u64) -> Totals fails { Error, BadValue, Crash, Mismatch } {
+    let quiet = Unwatched {}
+    Program.load(bytes.clone())?.replay(Transcript.parse(transcript)?, Budget { steps }, mut quiet)?.totals
+}
+
+priv fn mismatch(bytes: Vec<u8>, transcript: str) -> str {
+    try {
+        let _ = totals(bytes, transcript, 100)?
+        ""
+    } catch {
+        Mismatch { row, at, why } => Mismatch { row, at, why }.text(),
+        BadValue { why } => why,
+        Crash { trap, .. } => "trap at ${trap.at}",
+        problem => problem.text(),
+    }
+}
+
+test "a recording verifies arguments, answers and results" {
+    assert totals(sensor(), RECORDING, 5)? == Totals { calls: 2, imports: 2, steps: 5 }
+    let stopped = try { let _ = totals(sensor(), RECORDING, 4)?; false } catch {
+        Crash { trap, .. } => trap.fault is .OutOfSteps,
+        _ => ?,
+    }
+    assert stopped
+}
+
+test "the first difference is reported with its row" {
+    for (from, to, why) in [
+        (r#""0xfffffffe""#, r#""0""#, "row 3: result 0 is -2, the transcript has 0"),
+        (r#"["return","0xfffffffe"]"#, r#"["return"]"#, "row 3: expected 1 results, got 0"),
+        (r#","0xfffffffc""#, r#","5""#, "row 2: argument 0 is -4, the transcript has 5"),
+        (r#""m","f","4""#, r#""m","g","4""#, "row 5: m.f is called, but the transcript has m.g"),
+        (r#""=>","7""#, r#""=>""#, "row 5: expected 1 results, got 0"),
+        (r#""=>","7""#, r#""=>","4294967296""#, "row 5: 4294967296 does not fit in i32"),
+        (r#""7""#, "\"7\"],[\"return\"", "expected a return"),
+        (r#"["call","x""#, r#"["call","z""#, "row 4: no function is exported"),
+        (r#""x","4""#, r#""x""#, "row 4: expected 1 arguments (i32)"),
+    ] {
+        let found = mismatch(sensor(), RECORDING.replace(from, to))
+        assert found.contains(why)
+    }
+}
+
+test "a recording has to fit the calls from start to end" {
+    assert mismatch(sensor(), "[]") == "row 1: the transcript has no calls"
+    assert mismatch(sensor(), r#"[["return"]]"#) == "row 1: expected a call"
+    assert mismatch(sensor(), r#"[["call","x","1"]]"#).contains("the transcript ends")
+    assert mismatch(sensor(), r#"[["call","x","1"],["return","1"]]"#).contains("has no import here")
+    assert mismatch(sensor(), r#"[["call","x","1"],["import","m","f","1","=>","1"]]"#).contains("expected a return")
+}
+
+test "rows are checked for their shape before anything runs" {
+    assert mismatch(sensor(), r#"[["call"]]"#) == "row 1: a call names an export"
+    assert mismatch(sensor(), r#"[["import","m","f","1","3"]]"#).contains("=>")
+    assert mismatch(sensor(), r#"[["poke"]]"#).contains("unknown event")
+    assert mismatch(sensor(), r#"[["write-bytes","0","abc"]]"#).contains("hexadecimal pairs")
+    assert mismatch(sensor(), r#"[["write-bytes","0",""]]"#).contains("hexadecimal pairs")
+    assert mismatch(sensor(), r#"[["write-bytes","0","xx"]]"#).contains("hexadecimal pairs")
+}
+
+test "an imported start function takes the first row" {
+    let bytes = module_of([1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 109, 1, 102, 0, 0, 7, 5, 1, 1, 97, 0, 0, 8, 1, 0])
+    let rows = r#"[["import","m","f","=>"],["call","a"],["import","m","f","=>"],["return"]]"#
+    assert totals(bytes, rows, 5)? == Totals { calls: 1, imports: 2, steps: 0 }
+}
+
+priv fn sensor_with_memory() -> Vec<u8> {
+    let bytes = sensor()
+    let whole = bytes.slice(0, 29)
+    whole.push_bytes([5, 3, 1, 0, 1])
+    whole.push_bytes(bytes.view_of()[29..])
+    whole.push_bytes([11, 8, 1, 0, 65, 0, 11, 2, 0, 3])
+    whole
+}
+
+priv fn exchange(rows: str) -> str {
+    let calls = r#"[["call","x","0"],["import","m","f","0","=>","1"],ROWS["return","1"]]"#
+    mismatch(sensor_with_memory(), calls.replace("ROWS", rows))
+}
+
+test "a host may check memory and then write it" {
+    let bytes = r#"["expect-bytes","1","03"],["write-bytes","0","AAffee"],["write-bytes","0x2","7d"],"#
+    assert exchange(bytes) == ""
+    let twice = r#"[
+        ["call","x","0"],["import","m","f","0","=>","1"],["expect-bytes","1","03"],["write-bytes","0","5a"],["return","1"],
+        ["call","x","1"],["import","m","f","1","=>","2"],["expect-bytes","0","5a03"],["return","2"]
+    ]"#
+    assert totals(sensor_with_memory(), twice, 0)? == Totals { calls: 2, imports: 2, steps: 0 }
+}
+
+test "memory transfers are checked as a whole" {
+    assert exchange(r#"["expect-bytes","0","0004"],"#).contains("row 3: memory differs at address 1")
+    assert exchange(r#"["write-bytes","1","ff"],["expect-bytes","1","ff"],"#).contains("row 4: check memory before writing it")
+    assert exchange(r#"["write-bytes","1","ff"],["write-bytes","65535","ffff"],"#).contains("row 4: the bytes end outside")
+    let full = "ff".repeat(65_536)
+    assert exchange(r#"["write-bytes","0","FULL"],"#.replace("FULL", full)) == ""
+    assert exchange(r#"["write-bytes","0","FULL"],["write-bytes","0","00"],"#.replace("FULL", full)).contains("at most 65536 bytes")
+}

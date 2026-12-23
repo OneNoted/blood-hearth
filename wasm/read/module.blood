@@ -1,0 +1,312 @@
+namespace wasm
+
+pub const MAX_ARITY: u32 = 1_000
+pub const MAX_LOCALS: u32 = 50_000
+
+@derive(Copy)
+pub struct LocalRun {
+    pub count: u32
+    pub type_: ValType
+}
+
+pub struct Definition {
+    pub locals: Vec<LocalRun>
+    pub code: Span
+}
+
+pub struct Function {
+    pub sig: u32
+    pub body: Option<Definition> = .None
+}
+
+@derive(Copy)
+pub enum Placement {
+    Active { index: u32, offset: Init }
+    Passive
+    Declared
+}
+
+pub struct Element {
+    pub at: u64
+    pub type_: ValType
+    pub placement: Placement
+    pub items: Vec<Init>
+}
+
+@derive(Copy)
+pub struct Data {
+    pub at: u64
+    pub placement: Placement
+    pub bytes: Span
+}
+
+pub struct Module {
+    pub bytes: Vec<u8>
+    pub sections: Vec<Section>
+    pub types: Vec<Signature> = []
+    pub imports: Vec<Import> = []
+    pub functions: Vec<Function> = []
+    pub tables: Vec<Table> = []
+    pub memories: Vec<Memory> = []
+    pub globals: Vec<Global> = []
+    pub exports: Vec<Export> = []
+    pub start: Option<u32> = .None
+    pub elements: Vec<Element> = []
+    pub data: Vec<Data> = []
+    pub data_count: Option<u32> = .None
+    pub labels: Vec<str> = []
+}
+
+pub fn Module.parse(move bytes: Vec<u8>) -> Module fails { Error } {
+    let sections = read_sections(bytes)?
+    let m = Module { bytes: [], sections: [] }
+    let hosted: u64 = 0
+    let bodies: u64 = 0
+    for section in sections {
+        let r = Reader.over(bytes, section.body)
+        match section.kind {
+            .Custom => continue,
+            .Type => { for _i in 0..r.count()? { m.types.push(r.signature()?) } },
+            .Import => {
+                for _i in 0..r.count()? { read_import(mut r, mut m)? }
+                hosted = m.functions.len()
+            },
+            .Function => {
+                for _i in 0..r.count()? { m.functions.push(Function { sig: r.index(m.types.len(), "type")? }) }
+            },
+            .Table => { for _i in 0..r.count()? { m.tables.push(r.table()?) } },
+            .Memory => { for _i in 0..r.count()? { m.memories.push(r.memory()?) } },
+            .Global => { for _i in 0..r.count()? { m.globals.push(read_global(mut r, m)?) } },
+            .Export => {
+                let seen: std.BTreeMap<str, ()> = std.BTreeMap.new()
+                for _i in 0..r.count()? {
+                    let at = r.at
+                    let export = read_export(mut r, m)?
+                    if seen.replace(export.name.clone(), ()) is .Some(_) { fail .Invalid { at, why: "\"${export.name}\" is exported twice" } }
+                    m.exports.push(export)
+                }
+            },
+            .Start => { m.start = .Some(read_start(mut r, m)?) },
+            .Element => { for _i in 0..r.count()? { m.elements.push(read_element(mut r, m)?) } },
+            .DataCount => { m.data_count = .Some(r.u32()?) },
+            .Code => {
+                for _i in 0..r.count()? {
+                    let at = r.at
+                    let body = read_definition(mut r)?
+                    if hosted + bodies == m.functions.len() { fail .Invalid { at, why: "more bodies than functions" } }
+                    m.functions[hosted + bodies].body = .Some(body)
+                    bodies += 1
+                }
+            },
+            .Data => { for _i in 0..r.count()? { m.data.push(read_data(mut r, m)?) } },
+        }
+        r.expect_end()?
+    }
+    let end = bytes.len()
+    if hosted + bodies < m.functions.len() { fail .Invalid { at: end, why: "fewer bodies than functions" } }
+    if m.data_count is .Some(n) && n != m.data.len() { fail .Invalid { at: end, why: "data count and data section differ" } }
+    if m.memories.len() > 1 { fail .Unsupported { at: end, why: "more than one memory" } }
+    m.labels = read_labels(bytes, sections, m)
+    m.sections = move sections
+    m.bytes = move bytes
+    m
+}
+
+pub fn Reader.index(mut r: Reader, len: u64, what: str) -> u32 fails { Error } {
+    let at = r.at
+    let index = r.u32()?
+    if index >= len { fail .Invalid { at, why: "$what $index does not exist" } }
+    index
+}
+
+pub fn Reader.signature(mut r: Reader) -> Signature fails { Error } {
+    let form = r.byte()?
+    if form != 0x60 { fail .Unsupported { at: r.at - 1, why: "type form ${hex(form)}" } }
+    let params = r.types()?
+    Signature { params, results: r.types()? }
+}
+
+priv fn Reader.types(mut r: Reader) -> Vec<ValType> fails { Error } {
+    let at = r.at
+    let n = r.count()?
+    if n > MAX_ARITY { fail .Unsupported { at, why: "more than $MAX_ARITY parameters or results" } }
+    let types: Vec<ValType> = []
+    for _i in 0..n { types.push(r.val_type()?) }
+    types
+}
+
+pub fn Reader.table(mut r: Reader) -> Table fails { Error } {
+    let element = r.val_type()?
+    if !element.is_ref() { fail .Invalid { at: r.at - 1, why: "a table holds references" } }
+    Table { element, limits: r.limits()? }
+}
+
+pub fn Reader.memory(mut r: Reader) -> Memory fails { Error } {
+    let at = r.at
+    let limits = r.limits()?
+    if limits.min > 65_536 || (limits.max ?? 0) > 65_536 { fail .Invalid { at, why: "memory exceeds 65536 pages" } }
+    Memory { limits }
+}
+
+priv fn Reader.flag(mut r: Reader) -> bool fails { Error } {
+    let b = r.byte()?
+    if b > 1 { fail .Invalid { at: r.at - 1, why: "invalid mutability" } }
+    b == 1
+}
+
+priv fn read_import(mut r: Reader, mut m: Module) fails { Error } {
+    let module = r.name()?
+    let field = r.name()?
+    let kind = r.byte()?
+    let item = match kind {
+        0 => {
+            m.functions.push(Function { sig: r.index(m.types.len(), "type")? })
+            Item.Func((m.functions.len() - 1).to_u32())
+        },
+        1 => {
+            m.tables.push(Table { imported: true, ..r.table()? })
+            Item.Table((m.tables.len() - 1).to_u32())
+        },
+        2 => {
+            m.memories.push(Memory { imported: true, ..r.memory()? })
+            Item.Memory((m.memories.len() - 1).to_u32())
+        },
+        3 => {
+            m.globals.push(Global { type_: r.val_type()?, mutable: r.flag()?, init: .None })
+            Item.Global((m.globals.len() - 1).to_u32())
+        },
+        _ => fail .Unsupported { at: r.at - 1, why: "import kind $kind" },
+    }
+    m.imports.push(Import { module, field, item })
+}
+
+priv fn read_export(mut r: Reader, m: Module) -> Export fails { Error } {
+    let name = r.name()?
+    let kind = r.byte()?
+    let item = match kind {
+        0 => Item.Func(r.index(m.functions.len(), "function")?),
+        1 => Item.Table(r.index(m.tables.len(), "table")?),
+        2 => Item.Memory(r.index(m.memories.len(), "memory")?),
+        3 => Item.Global(r.index(m.globals.len(), "global")?),
+        _ => fail .Unsupported { at: r.at - 1, why: "export kind $kind" },
+    }
+    Export { name, item }
+}
+
+priv fn read_start(mut r: Reader, m: Module) -> u32 fails { Error } {
+    let at = r.at
+    let start = r.index(m.functions.len(), "function")?
+    let sig = m.signature(start)
+    if sig.params.len() + sig.results.len() > 0 {
+        fail .Invalid { at, why: "the start function takes nothing and returns nothing" }
+    }
+    start
+}
+
+priv fn read_global(mut r: Reader, m: Module) -> Global fails { Error } {
+    let type_ = r.val_type()?
+    let mutable = r.flag()?
+    Global { type_, mutable, init: .Some(read_init(mut r, m, type_)?) }
+}
+
+priv fn read_init(mut r: Reader, m: Module, type_: ValType) -> Init fails { Error } {
+    let at = r.at
+    let code = r.byte()?
+    let (init, found) = match code {
+        0x41 => (Init.Bits(r.signed(32)?), ValType.I32),
+        0x42 => (Init.Bits(r.signed(64)?), ValType.I64),
+        0x43 => (Init.Bits(r.bits(4)?), ValType.F32),
+        0x44 => (Init.Bits(r.bits(8)?), ValType.F64),
+        0x23 => {
+            let index = r.index(m.globals.len(), "global")?
+            if m.globals[index].mutable { fail .Invalid { at, why: "an initial value cannot read a mutable global" } }
+            (Init.Global(index), m.globals[index].type_)
+        },
+        0xd0 => (Init.Null, r.val_type()?),
+        0xd2 => (Init.Func(r.index(m.functions.len(), "function")?), ValType.FuncRef),
+        _ => fail .Unsupported { at, why: "initial value with instruction ${hex(code)}" },
+    }
+    if found != type_ { fail .Invalid { at, why: "expected ${type_.name()}, found ${found.name()}" } }
+    if r.byte()? != 0x0b { fail .Unsupported { at: r.at - 1, why: "initial value with several instructions" } }
+    init
+}
+
+priv fn read_definition(mut r: Reader) -> Definition fails { Error } {
+    let len = r.u32()?
+    let span = r.take(len.to_u64())?
+    let body = Reader.over(r.src, span)
+    let locals: Vec<LocalRun> = []
+    let total: u32 = 0
+    for _i in 0..body.count()? {
+        let at = body.at
+        let count = body.u32()?
+        if count > MAX_LOCALS - total { fail .Unsupported { at, why: "more than $MAX_LOCALS locals" } }
+        total += count
+        locals.push(LocalRun { count, type_: body.val_type()? })
+    }
+    Definition { locals, code: Span { start: body.at, end: body.end } }
+}
+
+priv fn read_element(mut r: Reader, m: Module) -> Element fails { Error } {
+    let at = r.at
+    let flags = r.u32()?
+    if flags > 7 { fail .Unsupported { at, why: "element segment mode $flags" } }
+    let expressions = flags >= 4
+    let named = flags & 3 != 0
+    let placement: Placement = match flags & 3 {
+        1 => .Passive,
+        3 => .Declared,
+        mode => {
+            let index = if mode == 2 { r.u32()? } else { 0 }
+            if index >= m.tables.len() { fail .Invalid { at, why: "table $index does not exist" } }
+            .Active { index, offset: read_init(mut r, m, .I32)? }
+        },
+    }
+    let type_ = if !named { ValType.FuncRef } else if expressions { r.val_type()? } else { r.func_kind()? }
+    if !type_.is_ref() { fail .Invalid { at, why: "an element segment holds references" } }
+    if placement is .Active { index, .. } && m.tables[index].element != type_ {
+        fail .Invalid { at, why: "element type and table type differ" }
+    }
+    let items: Vec<Init> = []
+    for _i in 0..r.count()? {
+        items.push(if expressions { read_init(mut r, m, type_)? } else { .Func(r.index(m.functions.len(), "function")?) })
+    }
+    Element { at, type_, placement, items }
+}
+
+priv fn Reader.func_kind(mut r: Reader) -> ValType fails { Error } {
+    if r.byte()? != 0 { fail .Invalid { at: r.at - 1, why: "invalid element kind" } }
+    .FuncRef
+}
+
+priv fn read_data(mut r: Reader, m: Module) -> Data fails { Error } {
+    let at = r.at
+    let flags = r.u32()?
+    let placement: Placement = match flags {
+        1 => .Passive,
+        0 | 2 => {
+            let index = if flags == 2 { r.u32()? } else { 0 }
+            if index >= m.memories.len() { fail .Invalid { at, why: "memory $index does not exist" } }
+            .Active { index, offset: read_init(mut r, m, .I32)? }
+        },
+        _ => fail .Unsupported { at, why: "data segment mode $flags" },
+    }
+    let len = r.u32()?
+    Data { at, placement, bytes: r.take(len.to_u64())? }
+}
+
+pub fn Module.signature(m: Module, function: u32) -> view Signature { m.types[m.functions[function].sig] }
+
+pub fn Module.exported(m: Module, name: str) -> Option<u32> {
+    for e in m.exports {
+        if e.item is .Func(index) && e.name == name { return .Some(index) }
+    }
+    .None
+}
+
+pub fn Module.imported_global(m: Module, global: u32) -> str {
+    for i in m.imports {
+        if i.item is .Global(index) && index == global { return "${i.module}.${i.field}" }
+    }
+    "global $global"
+}

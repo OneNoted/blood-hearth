@@ -1,0 +1,72 @@
+namespace wasm
+
+pub const MAX_ROWS: u64 = 65_536
+pub const MAX_TRANSFER: u64 = 65_536
+
+pub struct Patch {
+    pub address: u64
+    pub bytes: Vec<u8>
+}
+
+pub enum Event {
+    Call { export: str, args: Vec<str> }
+    Import { module: str, field: str, args: Vec<str>, results: Vec<str> }
+    Return { results: Vec<str> }
+    ExpectBytes { patch: Patch }
+    WriteBytes { patch: Patch }
+}
+
+pub struct Transcript {
+    pub events: Vec<Event>
+}
+
+pub struct Mismatch {
+    pub row: u64
+    pub at: u64
+    pub why: str
+}
+
+pub fn Mismatch.text(m: Mismatch) -> str {
+    if m.at == 0 { "row ${m.row}: ${m.why}" } else { "row ${m.row}: ${m.why}, at byte ${m.at}" }
+}
+
+pub fn Transcript.parse(text: str) -> Transcript fails { BadValue } {
+    let rows = parse_rows(text)?
+    if rows.len() > MAX_ROWS { fail BadValue { why: "a transcript holds at most $MAX_ROWS rows" } }
+    let events: Vec<Event> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() {
+        events.push(try { event(rows[i])? } catch { BadValue { why } => fail BadValue { why: "row ${i + 1}: $why" } })
+    }
+    Transcript { events }
+}
+
+priv fn event(row: Vec<str>) -> Event fails { BadValue } {
+    let rest = row.slice(1, row.len())
+    match row[0] {
+        "call" => {
+            if rest.is_empty() { fail BadValue { why: "a call names an export" } }
+            .Call { export: rest[0].clone(), args: rest.slice(1, rest.len()) }
+        },
+        "import" => {
+            let split = rest.index_of("=>") ?? fail BadValue { why: "an import needs => before its results" }
+            if split < 2 { fail BadValue { why: "an import names a module and a field" } }
+            .Import {
+                module: rest[0].clone(), field: rest[1].clone(),
+                args: rest.slice(2, split), results: rest.slice(split + 1, rest.len()),
+            }
+        },
+        "return" => .Return { results: rest },
+        "expect-bytes" => .ExpectBytes(patch(rest)?),
+        "write-bytes" => .WriteBytes(patch(rest)?),
+        other => fail BadValue { why: "unknown event \"$other\"" },
+    }
+}
+
+priv fn patch(fields: Vec<str>) -> Patch fails { BadValue } {
+    if fields.len() != 2 || fields[1].is_empty() { fail BadValue { why: "expected an address and hexadecimal pairs" } }
+    let address = Value.parse(fields[0], .I32)?.bits
+    let bytes: Vec<u8> = []
+    let _ = bytes.push_hex_decoded(fields[1]) ?? fail BadValue { why: "\"${fields[1]}\" is not hexadecimal pairs" }
+    if bytes.len() > MAX_TRANSFER { fail BadValue { why: "one event moves at most $MAX_TRANSFER bytes" } }
+    Patch { address, bytes }
+}

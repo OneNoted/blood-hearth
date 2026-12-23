@@ -1,0 +1,105 @@
+namespace wasm
+
+@derive(Copy, Eq)
+pub enum ValType { I32, I64, F32, F64, V128, FuncRef, ExternRef }
+
+pub fn ValType.name(t: ValType) -> str {
+    match t {
+        .I32 => "i32",
+        .I64 => "i64",
+        .F32 => "f32",
+        .F64 => "f64",
+        .V128 => "v128",
+        .FuncRef => "funcref",
+        .ExternRef => "externref",
+    }
+}
+
+pub fn ValType.is_ref(t: ValType) -> bool { t is .FuncRef | .ExternRef }
+
+@derive(Eq)
+pub struct Signature {
+    pub params: Vec<ValType>
+    pub results: Vec<ValType>
+}
+
+pub fn Signature.text(s: Signature) -> str {
+    "${type_list(s.params)} -> ${type_list(s.results)}"
+}
+
+priv fn type_list(types: [ValType]) -> str {
+    let names = [t.name() for t in types]
+    "(${std.text.join(names, ", ")})"
+}
+
+@derive(Copy)
+pub struct Limits {
+    pub min: u32
+    pub max: Option<u32> = .None
+}
+
+pub fn Limits.text(l: Limits) -> str {
+    match l.max {
+        .Some(max) => "min=${l.min} max=$max",
+        .None => "min=${l.min}",
+    }
+}
+
+@derive(Copy)
+pub struct Table {
+    pub element: ValType
+    pub limits: Limits
+    pub imported: bool = false
+}
+
+@derive(Copy)
+pub struct Memory {
+    pub limits: Limits
+    pub imported: bool = false
+}
+
+@derive(Copy)
+pub struct Global {
+    pub type_: ValType
+    pub mutable: bool
+    pub init: Option<Init>
+}
+
+@derive(Copy)
+pub enum Init {
+    Bits(u64)
+    Global(u32)
+    Func(u32)
+    Null
+}
+
+@derive(Copy)
+pub enum Item {
+    Func(u32)
+    Table(u32)
+    Memory(u32)
+    Global(u32)
+}
+
+pub struct Import {
+    pub module: str
+    pub field: str
+    pub item: Item
+}
+
+pub struct Export {
+    pub name: str
+    pub item: Item
+}
+
+pub enum Error {
+    Invalid { at: u64, why: str }
+    Unsupported { at: u64, why: str }
+}
+
+pub fn Error.text(e: Error) -> str {
+    match e {
+        .Invalid { at, why } => "byte $at: $why",
+        .Unsupported { at, why } => "byte $at: $why (not supported)",
+    }
+}

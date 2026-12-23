@@ -1,0 +1,26 @@
+namespace wasm
+
+pub const PAGE: u64 = 65_536
+
+@inline(always)
+priv fn load(memory: [u8], at: u64, a: Access) -> u64 fails { Fault } {
+    if at + a.size() > memory.len() { fail .MemoryBounds }
+    let raw = match a.power {
+        0 => memory[at].to_u64(),
+        1 => std.bytes.load_u16_le(memory, at).to_u64(),
+        2 => std.bytes.load_u32_le(memory, at).to_u64(),
+        _ => std.bytes.load_u64_le(memory, at),
+    }
+    if a.narrow is .Some(true) { extend(raw, a.width(), if a.type_ is .I32 { 32 } else { 64 }) } else { raw }
+}
+
+@inline(always)
+priv fn store(mut memory: Vec<u8>, at: u64, a: Access, value: u64) fails { Fault } {
+    if at + a.size() > memory.len() { fail .MemoryBounds }
+    match a.power {
+        0 => { memory[at] = value.to_u8() },
+        1 => memory.put_u16_le(at, value.to_u16()),
+        2 => memory.put_u32_le(at, value.to_u32()),
+        _ => memory.put_u64_le(at, value),
+    }
+}

@@ -1,0 +1,287 @@
+namespace wasm
+
+@derive(Copy)
+pub enum BlockType {
+    Empty
+    Value(ValType)
+    Func(u32)
+}
+
+@derive(Copy)
+pub enum Instr {
+    Unreachable
+    Nop
+    Block(BlockType)
+    Loop(BlockType)
+    If { type_: BlockType, jump: u32 }
+    Else { jump: u32 }
+    End
+    Br { depth: u32, jump: u32 }
+    BrIf { depth: u32, jump: u32 }
+    BrTable { first: u32, count: u32, jump: u32 }
+    Return { jump: u32 }
+    Call(u32)
+    CallIndirect { sig: u32, table: u32 }
+    Drop
+    Select(Option<ValType>)
+    LocalGet(u32)
+    LocalSet(u32)
+    LocalTee(u32)
+    GlobalGet(u32)
+    GlobalSet(u32)
+    TableGet(u32)
+    TableSet(u32)
+    Load(Access, Address)
+    Store(Access, Address)
+    MemorySize
+    MemoryGrow
+    I32Const(u32)
+    I64Const(u64)
+    F32Const(u32)
+    F64Const(u64)
+    IntTest(Width)
+    IntCompare(Width, IntCompare)
+    IntUnary(Width, IntUnary)
+    IntBinary(Width, IntBinary)
+    FloatCompare(Width, FloatCompare)
+    FloatUnary(Width, FloatUnary)
+    FloatBinary(Width, FloatBinary)
+    Convert(Conversion)
+    RefNull(ValType)
+    RefIsNull
+    RefFunc(u32)
+    MemoryInit(u32)
+    DataDrop(u32)
+    MemoryCopy
+    MemoryFill
+    TableInit { element: u32, table: u32 }
+    ElemDrop(u32)
+    TableCopy { to: u32, from: u32 }
+    TableGrow(u32)
+    TableSize(u32)
+    TableFill(u32)
+}
+
+pub struct Body {
+    pub instrs: Vec<Instr>
+    pub offsets: Vec<u32>
+    pub depths: Vec<u32>
+    pub jumps: u32
+}
+
+priv fn Body.reserve(mut b: Body, n: u32) -> u32 {
+    let first = b.jumps
+    b.jumps += n
+    first
+}
+
+pub fn Body.decode(src: [u8], span: Span) -> Body fails { Error } {
+    let r = Reader.over(src, span)
+    let body = Body { instrs: [], offsets: [], depths: [], jumps: 0 }
+    let open: u64 = 1
+    while open > 0 {
+        let at = r.at
+        let instr = read_instr(mut r, mut body)?
+        match instr {
+            .Block(_) | .Loop(_) | .If { .. } => { open += 1 },
+            .End => { open -= 1 },
+            _ => {},
+        }
+        body.instrs.push(instr)
+        body.offsets.push(at.to_u32())
+    }
+    r.expect_end()?
+    body
+}
+
+priv fn read_instr(mut r: Reader, mut body: Body) -> Instr fails { Error } {
+    let at = r.at
+    let code = r.byte()?
+    match code {
+        0x00 => .Unreachable,
+        0x01 => .Nop,
+        0x02 => .Block(r.block_type()?),
+        0x03 => .Loop(r.block_type()?),
+        0x04 => .If { type_: r.block_type()?, jump: body.reserve(1) },
+        0x05 => .Else { jump: body.reserve(1) },
+        0x0b => .End,
+        0x0c => .Br { depth: r.u32()?, jump: body.reserve(1) },
+        0x0d => .BrIf { depth: r.u32()?, jump: body.reserve(1) },
+        0x0e => branch_table(mut r, mut body)?,
+        0x0f => .Return { jump: body.reserve(1) },
+        0x10 => .Call(r.u32()?),
+        0x11 => .CallIndirect { sig: r.u32()?, table: r.u32()? },
+        0x1a => .Drop,
+        0x1b => .Select(.None),
+        0x1c => {
+            if r.u32()? != 1 { fail .Invalid { at, why: "select must name one type" } }
+            .Select(.Some(r.val_type()?))
+        },
+        0x20 => .LocalGet(r.u32()?),
+        0x21 => .LocalSet(r.u32()?),
+        0x22 => .LocalTee(r.u32()?),
+        0x23 => .GlobalGet(r.u32()?),
+        0x24 => .GlobalSet(r.u32()?),
+        0x25 => .TableGet(r.u32()?),
+        0x26 => .TableSet(r.u32()?),
+        c if c >= 0x28 && c <= 0x35 => .Load(LOADS[c - 0x28], r.address()?),
+        c if c >= 0x36 && c <= 0x3e => .Store(STORES[c - 0x36], r.address()?),
+        0x3f => { r.zero()?; .MemorySize },
+        0x40 => { r.zero()?; .MemoryGrow },
+        0x41 => .I32Const(r.signed(32)?.to_u32()),
+        0x42 => .I64Const(r.signed(64)?),
+        0x43 => .F32Const(r.bits(4)?.to_u32()),
+        0x44 => .F64Const(r.bits(8)?),
+        0xd0 => .RefNull(r.val_type()?),
+        0xd1 => .RefIsNull,
+        0xd2 => .RefFunc(r.u32()?),
+        0xfc => extended(mut r, at)?,
+        _ => numeric(code) ?? fail .Unsupported { at, why: "instruction ${hex(code)}" },
+    }
+}
+
+priv fn branch_table(mut r: Reader, mut body: Body) -> Instr fails { Error } {
+    let count = r.count()?
+    let first = body.depths.len().to_u32()
+    for _i in 0..=count { body.depths.push(r.u32()?) }
+    .BrTable { first, count, jump: body.reserve(count + 1) }
+}
+
+priv fn extended(mut r: Reader, at: u64) -> Instr fails { Error } {
+    let code = r.u32()?
+    match code {
+        c if c < 8 => .Convert(saturating(c)),
+        8 => { let data = r.u32()?; r.zero()?; .MemoryInit(data) },
+        9 => .DataDrop(r.u32()?),
+        10 => { r.zero()?; r.zero()?; .MemoryCopy },
+        11 => { r.zero()?; .MemoryFill },
+        12 => .TableInit { element: r.u32()?, table: r.u32()? },
+        13 => .ElemDrop(r.u32()?),
+        14 => .TableCopy { to: r.u32()?, from: r.u32()? },
+        15 => .TableGrow(r.u32()?),
+        16 => .TableSize(r.u32()?),
+        17 => .TableFill(r.u32()?),
+        _ => fail .Unsupported { at, why: "instruction 0xfc $code" },
+    }
+}
+
+pub fn Reader.zero(mut r: Reader) fails { Error } {
+    if r.byte()? != 0 { fail .Unsupported { at: r.at - 1, why: "more than one memory" } }
+}
+
+pub fn Reader.bits(mut r: Reader, bytes: u64) -> u64 fails { Error } {
+    let span = r.take(bytes)?
+    let value: u64 = 0
+    for i in 0..bytes { value |= r.src[span.start + i].to_u64() << (8 * i) }
+    value
+}
+
+pub fn Reader.address(mut r: Reader) -> Address fails { Error } {
+    let at = r.at
+    let align = r.u32()?
+    if align > 63 { fail .Unsupported { at, why: "more than one memory" } }
+    Address { align: align.to_u8(), offset: r.u32()? }
+}
+
+pub fn Reader.block_type(mut r: Reader) -> BlockType fails { Error } {
+    let at = r.at
+    let code = r.byte()?
+    if code == 0x40 { return .Empty }
+    if type_of(code) is .Some(t) { return .Value(t) }
+    r.at = at
+    let index = r.signed(33)?
+    if index > std.u32.MAX { fail .Invalid { at, why: "invalid block type" } }
+    .Func(index.to_u32())
+}
+
+pub fn Body.text(b: Body, pc: u64) -> str {
+    let instr = b.instrs[pc]
+    if instr is .BrTable { first, count, .. } {
+        let start = first.to_u64()
+        let depths = [std.text.show(d) for d in b.depths[start..start + count.to_u64()]]
+        return "br_table ${std.text.join(depths, " ")} default=${b.depths[start + count.to_u64()]}"
+    }
+    let name = instr.name()
+    match instr {
+        .Block(type_) | .Loop(type_) | .If { type_, .. } => "$name${type_.text()}",
+        .Br { depth, .. } | .BrIf { depth, .. } => "$name $depth",
+        .CallIndirect { sig, table } => "$name type=$sig table=$table",
+        .Select(.Some(t)) => "$name ${t.name()}",
+        .Load(_, address) | .Store(_, address) => "$name offset=${address.offset} align=${1u64 << address.align}",
+        .I32Const(bits) => "$name ${bits.to_i32()}",
+        .I64Const(bits) => "$name ${bits.to_i64()}",
+        .F32Const(bits) => "$name ${Value { type_: .F32, bits: bits.to_u64() }.text()}",
+        .F64Const(bits) => "$name ${Value { type_: .F64, bits }.text()}",
+        .RefNull(t) => "$name ${t.name()}",
+        .TableInit { element, table } => "$name elem=$element table=$table",
+        .TableCopy { to, from } => "$name dst=$to src=$from",
+        .Call(i) | .LocalGet(i) | .LocalSet(i) | .LocalTee(i) | .GlobalGet(i) | .GlobalSet(i)
+            | .TableGet(i) | .TableSet(i) | .RefFunc(i) | .MemoryInit(i) | .DataDrop(i) | .ElemDrop(i)
+            | .TableGrow(i) | .TableSize(i) | .TableFill(i) => "$name $i",
+        _ => name,
+    }
+}
+
+pub fn BlockType.text(t: BlockType) -> str {
+    match t {
+        .Empty => "",
+        .Value(value) => " (result ${value.name()})",
+        .Func(index) => " (type $index)",
+    }
+}
+
+pub fn Instr.name(instr: Instr) -> str {
+    match instr {
+        .Unreachable => "unreachable",
+        .Nop => "nop",
+        .Block(_) => "block",
+        .Loop(_) => "loop",
+        .If { .. } => "if",
+        .Else { .. } => "else",
+        .End => "end",
+        .Br { .. } => "br",
+        .BrIf { .. } => "br_if",
+        .BrTable { .. } => "br_table",
+        .Return { .. } => "return",
+        .Call(_) => "call",
+        .CallIndirect { .. } => "call_indirect",
+        .Drop => "drop",
+        .Select(_) => "select",
+        .LocalGet(_) => "local.get",
+        .LocalSet(_) => "local.set",
+        .LocalTee(_) => "local.tee",
+        .GlobalGet(_) => "global.get",
+        .GlobalSet(_) => "global.set",
+        .TableGet(_) => "table.get",
+        .TableSet(_) => "table.set",
+        .Load(access, _) => access.load_name(),
+        .Store(access, _) => access.store_name(),
+        .MemorySize => "memory.size",
+        .MemoryGrow => "memory.grow",
+        .I32Const(_) => "i32.const",
+        .I64Const(_) => "i64.const",
+        .F32Const(_) => "f32.const",
+        .F64Const(_) => "f64.const",
+        .IntTest(w) => "${w.int().name()}.eqz",
+        .IntCompare(w, op) => "${w.int().name()}.${op.name()}",
+        .IntUnary(w, op) => "${w.int().name()}.${op.name()}",
+        .IntBinary(w, op) => "${w.int().name()}.${op.name()}",
+        .FloatCompare(w, op) => "${w.float().name()}.${op.name()}",
+        .FloatUnary(w, op) => "${w.float().name()}.${op.name()}",
+        .FloatBinary(w, op) => "${w.float().name()}.${op.name()}",
+        .Convert(conversion) => conversion.name(),
+        .RefNull(_) => "ref.null",
+        .RefIsNull => "ref.is_null",
+        .RefFunc(_) => "ref.func",
+        .MemoryInit(_) => "memory.init",
+        .DataDrop(_) => "data.drop",
+        .MemoryCopy => "memory.copy",
+        .MemoryFill => "memory.fill",
+        .TableInit { .. } => "table.init",
+        .ElemDrop(_) => "elem.drop",
+        .TableCopy { .. } => "table.copy",
+        .TableGrow(_) => "table.grow",
+        .TableSize(_) => "table.size",
+        .TableFill(_) => "table.fill",
+    }
+}

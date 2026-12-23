@@ -1,0 +1,65 @@
+namespace wasm
+
+@derive(Copy)
+pub struct Value {
+    pub type_: ValType
+    pub bits: u64
+}
+
+pub struct BadValue { pub why: str }
+
+pub const NULL: u64 = std.u64.MAX
+
+pub fn Value.text(v: Value) -> str {
+    match v.type_ {
+        .I32 => "${v.bits.to_u32().to_i32()}",
+        .I64 => "${v.bits.to_i64()}",
+        .F32 => "${std.f32.from_bits(v.bits.to_u32())}",
+        .F64 => "${std.f64.from_bits(v.bits)}",
+        .V128 => "v128",
+        .FuncRef | .ExternRef => if v.bits == NULL { "null" } else { "func ${v.bits}" },
+    }
+}
+
+pub fn Value.same(a: Value, b: Value) -> bool {
+    a.bits == b.bits || (a.is_nan() && b.is_nan())
+}
+
+pub fn Value.is_nan(v: Value) -> bool {
+    match v.type_ {
+        .F32 => std.f32.from_bits(v.bits.to_u32()).is_nan(),
+        .F64 => std.f64.from_bits(v.bits).is_nan(),
+        _ => false,
+    }
+}
+
+pub fn Value.parse(text: str, type_: ValType) -> Value fails { BadValue } {
+    let bits = match type_ {
+        .I32 => integer(text, 32)?,
+        .I64 => integer(text, 64)?,
+        .F32 => (std.num.parse_f32(text) ?? fail not_a(text, type_)).to_bits().to_u64(),
+        .F64 => (std.num.parse_f64(text) ?? fail not_a(text, type_)).to_bits(),
+        _ => if text == "null" { NULL } else { fail not_a(text, type_) },
+    }
+    Value { type_, bits }
+}
+
+priv fn not_a(text: str, type_: ValType) -> BadValue {
+    BadValue { why: "expected ${type_.name()}, got \"$text\"" }
+}
+
+priv fn integer(text: str, bits: u64) -> u64 fails { BadValue } {
+    let type_: ValType = if bits == 32 { .I32 } else { .I64 }
+    let negative = text.starts_with("-")
+    let unsigned: view str = if negative || text.starts_with("+") { text[1..] } else { text[0..] }
+    let hexadecimal = unsigned.starts_with("0x") || unsigned.starts_with("0X")
+    let digits: view str = if hexadecimal { unsigned[2..] } else { unsigned }
+    if digits.starts_with("+") { fail not_a(text, type_) }
+    let size = try { std.num.parse_u64_radix(digits, if hexadecimal { 16 } else { 10 })? } catch {
+        std.Malformed { .. } => fail not_a(text, type_),
+        std.Overflow => fail BadValue { why: "$text does not fit in ${type_.name()}" },
+    }
+    let limit = if negative { 1 << (bits - 1) } else { low_bits(bits) }
+    if size > limit { fail BadValue { why: "$text does not fit in ${type_.name()}" } }
+    if negative { 0u64.wrapping_sub(size) & low_bits(bits) } else { size }
+}

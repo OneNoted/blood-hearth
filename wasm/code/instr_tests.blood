@@ -1,0 +1,57 @@
+namespace wasm
+
+priv fn listing(ops: [u8]) -> Vec<str> fails { Error } {
+    let code = Body.decode(ops, Span { start: 0, end: ops.len() })?
+    [code.text(pc) for pc in 0..code.instrs.len()]
+}
+
+priv fn listing_error(ops: [u8]) -> str {
+    try {
+        let _ = listing(ops)?
+        ""
+    } catch { problem => problem.text() }
+}
+
+test "instructions keep their offsets and immediates" {
+    let ops = [252u8, 8, 129, 1, 0, 252, 9, 129, 1, 252, 10, 0, 0, 252, 139, 0, 0, 65, 127, 11]
+    let code = Body.decode(ops, Span { start: 0, end: ops.len() })?
+    assert code.offsets == [0, 5, 9, 13, 17, 19]
+    assert listing(ops)? == ["memory.init 129", "data.drop 129", "memory.copy", "memory.fill", "i32.const -1", "end"]
+}
+
+test "branches, tables and blocks print their labels" {
+    assert listing([2, 64, 3, 64, 4, 127, 65, 1, 5, 65, 2, 11, 13, 1, 11, 11, 11])? == [
+        "block", "loop", "if (result i32)", "i32.const 1", "else", "i32.const 2", "end", "br_if 1", "end", "end", "end",
+    ]
+    assert listing([14, 2, 0, 1, 7, 14, 0, 9, 11])? == ["br_table 0 1 default=7", "br_table  default=9", "end"]
+    assert listing([2, 192, 0, 11, 2, 255, 255, 255, 255, 15, 11, 11])?[2] == "block (type 4294967295)"
+}
+
+test "names are composed from the parts of an instruction" {
+    assert listing([0x2c, 0, 4, 0x35, 2, 0, 0x3b, 1, 0, 0x2b, 3, 8, 11])? == [
+        "i32.load8_s offset=4 align=1", "i64.load32_u offset=0 align=4", "i32.store16 offset=0 align=2",
+        "f64.load offset=8 align=8", "end",
+    ]
+    assert listing([0xa7, 0xaa, 0xb5, 0xb6, 0xbb, 0xbc, 0xbf, 0xc4, 0x9e, 0x62, 252, 7, 11])? == [
+        "i32.wrap_i64", "i32.trunc_f64_s", "f32.convert_i64_u", "f32.demote_f64", "f64.promote_f32",
+        "i32.reinterpret_f32", "f64.reinterpret_i64", "i64.extend32_s", "f64.nearest", "f64.ne",
+        "i64.trunc_sat_f64_u", "end",
+    ]
+    assert listing([67, 0, 0, 0, 63, 68, 0, 0, 0, 0, 0, 0, 240, 191, 11])? == ["f32.const 0.5", "f64.const -1.0", "end"]
+}
+
+test "a function ends once, with the end of its bytes" {
+    assert listing_error([4, 64]).contains("unexpected end of input")
+    assert listing_error([11, 1]).contains("trailing bytes")
+}
+
+test "broken and unknown instructions name their offset" {
+    assert listing_error([1, 255, 11]) == "byte 1: instruction 0xff (not supported)"
+    assert listing_error([2, 119, 11]).contains("invalid block type")
+    assert listing_error([2, 255, 255, 255, 255, 31, 11]).contains("integer exceeds 33 bits")
+    assert listing_error([252, 70, 11]).contains("0xfc 70")
+    for cut in [[252u8, 8, 1], [252, 10, 0], [252, 9, 128]] { assert listing_error(cut).contains("unexpected end") }
+    for other in [[252u8, 8, 1, 2, 11], [252, 10, 1, 0, 11], [252, 10, 0, 1, 11]] {
+        assert listing_error(other).contains("more than one memory")
+    }
+}

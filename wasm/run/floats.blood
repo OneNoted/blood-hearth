@@ -1,0 +1,90 @@
+namespace wasm
+
+@inline(always)
+priv fn to_float(bits: u64, w: Width) -> f64 {
+    if w is .W32 { std.f32.from_bits(bits.to_u32()).to_f64() } else { std.f64.from_bits(bits) }
+}
+
+@inline(always)
+priv fn from_float(x: f64, w: Width) -> u64 {
+    if w is .W32 { x.to_f32().to_bits().to_u64() } else { x.to_bits() }
+}
+
+@inline(always)
+priv fn float_unary(op: FloatUnary, a: u64, w: Width) -> u64 {
+    let sign: u64 = 1 << (w.bits() - 1)
+    let x = to_float(a, w)
+    let result = match op {
+        .Abs => return a & (sign - 1),
+        .Neg => return a ^ sign,
+        .Ceil => x.ceil(),
+        .Floor => x.floor(),
+        .Trunc => x.trunc(),
+        .Nearest => x.round_ties_even(),
+        .Sqrt => x.sqrt(),
+    }
+    from_float(result, w)
+}
+
+@inline(always)
+priv fn float_binary(op: FloatBinary, a: u64, b: u64, w: Width) -> u64 {
+    let sign: u64 = 1 << (w.bits() - 1)
+    let x = to_float(a, w)
+    let y = to_float(b, w)
+    let result = match op {
+        .Add => x + y,
+        .Sub => x - y,
+        .Mul => x * y,
+        .Div => x / y,
+        .Min => x.minimum(y),
+        .Max => x.maximum(y),
+        .Copysign => return (a & (sign - 1)) | (b & sign),
+    }
+    from_float(result, w)
+}
+
+@inline(always)
+priv fn float_compare(op: FloatCompare, a: u64, b: u64, w: Width) -> bool {
+    let x = to_float(a, w)
+    let y = to_float(b, w)
+    match op {
+        .Eq => x == y,
+        .Ne => x != y,
+        .Lt => x < y,
+        .Gt => x > y,
+        .Le => x <= y,
+        .Ge => x >= y,
+    }
+}
+
+priv fn convert(c: Conversion, a: u64) -> u64 fails { Fault } {
+    match c {
+        .Wrap => a & low_bits(32),
+        .Extend { signed: true } => extend(a, 32, 64),
+        .Extend { signed: false } => a,
+        .Truncate { to, from, signed, saturate } => truncate(to_float(a, from), to, signed, saturate)?,
+        .Convert { to: .W32, from, signed: is_signed } =>
+            (if is_signed { signed(a, from.bits()).to_f32() } else { a.to_f32() }).to_bits().to_u64(),
+        .Convert { to: .W64, from, signed: is_signed } =>
+            (if is_signed { signed(a, from.bits()).to_f64() } else { a.to_f64() }).to_bits(),
+        .Demote => from_float(to_float(a, .W64), .W32),
+        .Promote => from_float(to_float(a, .W32), .W64),
+        .ToFloat(_) | .ToInt(_) => a,
+    }
+}
+
+priv fn truncate(x: f64, to: Width, is_signed: bool, saturate: bool) -> u64 fails { Fault } {
+    if !saturate {
+        if x.is_nan() { fail .NotANumber }
+        let span = if to is .W32 { 4_294_967_296.0 } else { 18_446_744_073_709_551_616.0 }
+        let low = if is_signed { 0.0 - span / 2.0 } else { 0.0 }
+        let whole = x.trunc()
+        if whole < low || whole >= low + span { fail .IntegerOverflow }
+    }
+    match (to, is_signed) {
+        (.W32, true) => x.to_i32().to_u32().to_u64(),
+        (.W32, false) => x.to_u32().to_u64(),
+        (.W64, true) => x.to_i64().to_u64(),
+        (.W64, false) => x.to_u64(),
+    }
+}

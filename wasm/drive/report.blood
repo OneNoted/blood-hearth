@@ -1,0 +1,79 @@
+namespace wasm
+
+priv const MAX_REPORT: u64 = 33_554_432
+
+@derive(std.Json)
+pub struct Line {
+    pub at: u32
+    pub op: str
+    pub hits: u64
+}
+
+@derive(std.Json)
+pub struct FunctionReport {
+    pub index: u32
+    pub name: str
+    pub signature: str
+    pub imported: bool
+    pub calls: u64
+    pub own: u64
+    pub total: u64
+    pub code: Vec<Line>
+}
+
+@derive(std.Json)
+pub struct Profile {
+    pub schema: u32 = 1
+    pub summary: Totals
+    pub depth: u64
+    pub instructions: u64
+    pub visited: u64
+    pub functions: Vec<FunctionReport>
+    pub edges: Vec<Edge>
+    pub spans: Vec<Interval>
+}
+
+@derive(std.Json)
+pub struct Inspection {
+    pub profile: Profile
+    pub calls: Vec<Call>
+    pub offsets: Vec<u32>
+}
+
+@derive(Copy)
+pub struct TooLarge {}
+
+pub fn Profile.new(p: Program, run: Run, meter: Meter) -> Profile fails { TooLarge } {
+    let size: u64 = 0
+    let visited: u64 = 0
+    let functions: Vec<FunctionReport> = Vec.with_capacity(p.routines.len())
+    for i in 0..p.routines.len() {
+        let tally = meter.tallies[i]
+        let name = p.module.labels[i]
+        let signature = p.module.signature(i.to_u32()).text()
+        size += 232 + 6 * name.len() + signature.len()
+        let code: Vec<Line> = []
+        if p.code(i.to_u32()) is .Some(guest) {
+            for pc in 0..tally.visits.len() {
+                let op = guest.body.text(pc)
+                size += 48 + op.len()
+                if size > MAX_REPORT { fail TooLarge {} }
+                if tally.visits[pc] > 0 { visited += 1 }
+                code.push(Line { at: guest.body.offsets[pc], op, hits: tally.visits[pc] })
+            }
+        }
+        functions.push(FunctionReport {
+            index: i.to_u32(), name: name.clone(), signature, imported: p.routines[i] is .Host(_),
+            calls: tally.calls, own: tally.own, total: tally.total, code,
+        })
+    }
+    Profile {
+        summary: run.totals, depth: meter.depth, instructions: p.instructions(), visited, functions,
+        edges: meter.edges.clone(), spans: run.spans.clone(),
+    }
+}
+
+pub fn Inspection.new(p: Program, run: Run, move recorder: Recorder) -> Inspection fails { TooLarge } {
+    let profile = Profile.new(p, run, recorder.meter)?
+    Inspection { profile, calls: move recorder.calls, offsets: move recorder.offsets }
+}

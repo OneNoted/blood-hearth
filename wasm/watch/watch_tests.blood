@@ -1,0 +1,86 @@
+namespace wasm
+
+test "visits and time are kept apart for caller and callee" {
+    let program = Program.load(doubled_call())?
+    let meter = Meter.new(program)
+    let run = program.run("a", [], Budget { steps: 8 }, mut meter)?
+    assert text_of(run.results) == "42" && meter.depth == 2
+    assert meter.tallies[0].calls == 2 && meter.tallies[0].own == 4 && meter.tallies[0].total == 4
+    assert meter.tallies[0].visits == [2, 2, 0]
+    assert meter.tallies[1].own == 4 && meter.tallies[1].total == 8
+    assert meter.tallies[1].visits == [1, 1, 1, 1]
+}
+
+test "each call site has its own edge" {
+    let program = Program.load(doubled_call())?
+    let meter = Meter.new(program)
+    for _i in 0..3 { let _ = program.run("a", [], Budget {}, mut meter)? }
+    let at = program.codes[1].body.offsets[0].to_u64()
+    assert meter.edges == [
+        Edge { caller: 1, callee: 0, at, count: 3 }, Edge { caller: 1, callee: 0, at: at + 2, count: 3 },
+    ]
+}
+
+test "an indirect call is counted for the function it reached" {
+    let program = Program.load(dispatcher())?
+    let meter = Meter.new(program)
+    let _ = program.run("a", ["0"], Budget {}, mut meter)?
+    let at = program.codes[2].body.offsets[2].to_u64()
+    assert meter.edges == [Edge { caller: 2, callee: 0, at, count: 1 }]
+}
+
+test "a recording lists calls and offsets in order" {
+    let program = Program.load(doubled_call())?
+    let recorder = Recorder.new(program)
+    let _ = program.run("a", [], Budget {}, mut recorder)?
+    let outer = program.codes[1].body.offsets.view_of()
+    let inner = program.codes[0].body.offsets.view_of()
+    assert recorder.offsets == [outer[0], inner[0], inner[1], outer[1], inner[0], inner[1], outer[2], outer[3]]
+    assert recorder.calls == [
+        Call { index: 1, parent: 0, at: 0, start: 0, stop: 8 },
+        Call { index: 0, parent: 1, at: outer[0].to_u64(), start: 1, stop: 3 },
+        Call { index: 0, parent: 1, at: outer[1].to_u64(), start: 4, stop: 6 },
+    ]
+}
+
+test "host calls take no steps but have a place" {
+    let program = Program.load(sensor())?
+    let recorder = Recorder.new(program)
+    let run = program.replay(Transcript.parse(RECORDING)?, Budget {}, mut recorder)?
+    assert run.spans == [
+        Interval { row: 1, index: 1, start: 0, stop: 5, imports: 1 }, Interval { row: 4, index: 0, start: 5, stop: 5, imports: 1 },
+    ]
+    assert recorder.meter.tallies[0].calls == 2 && recorder.meter.tallies[0].total == 0
+    assert recorder.meter.edges.len() == 1 && recorder.meter.edges[0].count == 1
+    assert recorder.calls[1].parent == 1 && recorder.calls[1].at > 0 && recorder.calls[2].parent == 0
+    for call in recorder.calls.view_of()[1..] { assert call.start == 5 || call.start == call.stop }
+}
+
+test "startup is row zero of a profile" {
+    let program = Program.load(seeded_by_start())?
+    let quiet = Unwatched {}
+    let once = program.run("a", [], Budget {}, mut quiet)?
+    let replayed = program.replay(Transcript.parse(r#"[["call","a"],["return","41"]]"#)?, Budget {}, mut quiet)?
+    assert once.spans == replayed.spans && once.totals == replayed.totals
+    assert once.spans == [
+        Interval { row: 0, index: 0, start: 0, stop: 3, imports: 0 }, Interval { row: 1, index: 1, start: 3, stop: 5, imports: 0 },
+    ]
+}
+
+test "a trace shows typed operands and hides the locals" {
+    let program = Program.load(body([65, 127, 67, 0, 0, 0, 63, 26, 65, 2, 106]))?
+    let tracer = Tracer.new(program, 0, 100)
+    let _ = program.run("a", [], Budget {}, mut tracer)?
+    let lines = tracer.text.to_str()?.lines()
+    assert lines[0] == "0  a  @31  i32.const -1  []"
+    assert lines[2] == "2  a  @38  drop  [-1 0.5]"
+    assert lines[4] == "4  a  @41  i32.add  [-1 2]"
+}
+
+test "a trace can start late and end early" {
+    let program = Program.load(doubled_call())?
+    let tracer = Tracer.new(program, 3, 2)
+    let _ = program.run("a", [], Budget {}, mut tracer)?
+    let lines = tracer.text.to_str()?.lines()
+    assert lines == ["3  a  @44  call 0  [21]", "4  #0  @36  i32.const 21  []"]
+}

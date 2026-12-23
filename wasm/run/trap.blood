@@ -1,0 +1,58 @@
+namespace wasm
+
+@derive(Copy, Eq)
+pub enum Fault {
+    Unreachable
+    DivideByZero
+    IntegerOverflow
+    NotANumber
+    MemoryBounds
+    TableBounds
+    SegmentBounds
+    NullReference
+    WrongSignature
+    CallDepth
+    StackSize
+    OutOfSteps
+    OutOfWork
+    MemoryLimit
+    TableLimit
+    NoHost { function: u32 }
+    NoGlobal { global: u32 }
+    Gap { gap: u32 }
+}
+
+@derive(Copy, Eq)
+pub struct Trap {
+    pub at: u64
+    pub fault: Fault
+}
+
+pub fn Fault.text(f: Fault, p: Program) -> str {
+    match f {
+        .Unreachable => "unreachable executed",
+        .DivideByZero => "division by zero",
+        .IntegerOverflow => "integer overflow",
+        .NotANumber => "NaN has no integer value",
+        .MemoryBounds => "memory access out of bounds",
+        .TableBounds => "table access out of bounds",
+        .SegmentBounds => "segment out of bounds",
+        .NullReference => "the table entry is null",
+        .WrongSignature => "the function has another signature",
+        .CallDepth => "calls nest too deeply",
+        .StackSize => "the stack is full",
+        .OutOfSteps => "the instruction limit is reached",
+        .OutOfWork => "the limit for bulk operations is reached",
+        .MemoryLimit => "the memory is larger than the limit",
+        .TableLimit => "the tables are larger than the limit",
+        .NoHost { function } => "nothing answers the import ${p.module.labels[function]}",
+        .NoGlobal { global } => "the import ${p.module.imported_global(global)} has no value",
+        .Gap { gap } => "${p.gaps[gap].why} (not supported)",
+    }
+}
+
+@derive(Copy, Eq)
+pub struct Trap.Site {
+    pub function: u32
+    pub at: u64
+}

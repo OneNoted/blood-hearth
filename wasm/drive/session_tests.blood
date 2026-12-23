@@ -1,0 +1,56 @@
+namespace wasm
+
+priv fn answers(bytes: Vec<u8>, rows: str, fresh: bool, steps: u64) -> Vec<str> fails { Error, BadValue, Crash } {
+    Program.load(bytes.clone())?.session(parse_rows(rows)?, fresh, Budget { steps })?
+}
+
+priv fn counter() -> Vec<u8> {
+    module_of([
+        1, 8, 2, 96, 0, 0, 96, 0, 1, 127, 3, 5, 4, 0, 1, 1, 1, 6, 6, 1, 127, 1, 65, 0, 11,
+        7, 13, 3, 1, 97, 0, 1, 1, 98, 0, 2, 1, 99, 0, 3, 8, 1, 0,
+        10, 34, 4, 6, 0, 65, 41, 36, 0, 11, 11, 0, 35, 0, 65, 1, 106, 36, 0, 35, 0, 11,
+        8, 0, 65, 9, 36, 0, 0, 1, 11, 4, 0, 35, 0, 11,
+    ])
+}
+
+test "a session keeps what earlier calls wrote, trapped ones included" {
+    let calls = r#"[["a"],["a"],["b"],["c"],["bad"],["c"],["a"]]"#
+    let shared = answers(counter(), calls, false, 100)?
+    assert shared[0] == r#"{"result":"42","steps":6}"# && shared[1] == r#"{"result":"43","steps":6}"#
+    assert shared[2].contains("unreachable executed")
+    assert shared[3] == r#"{"result":"9","steps":2}"# && shared[5] == shared[3]
+    assert shared[4].contains("no function is exported")
+    assert shared[6].contains(r#""10""#)
+    let fresh = answers(counter(), calls, true, 100)?
+    assert fresh[0] == r#"{"result":"42","steps":9}"# && fresh[1] == fresh[0]
+    assert fresh[3].contains(r#""41""#)
+}
+
+test "one failed call does not skip the next" {
+    let lines = answers(answering_42(), r#"[["no"],["a"],["a","1"]]"#, true, 10)?
+    assert lines[1] == r#"{"result":"42","steps":2}"#
+    assert lines[2].contains("expected 0 arguments (), got 1")
+}
+
+test "all calls of a file together get four times the limit" {
+    let lines = answers(body([0]), r#"[["a"],["a"],["a"],["a"],["a"]]"#, true, 1)?
+    assert lines[3].contains("unreachable executed") && lines[4].contains("instruction limit")
+}
+
+test "a start function that traps stops the session" {
+    let bytes = seeded_by_start()
+    bytes[46] = 0
+    bytes[47] = 1
+    let at = try { let _ = answers(bytes, r#"[["a"]]"#, false, 20)?; 0 } catch {
+        Crash { trap, .. } => trap.at,
+        _ => ?,
+    }
+    assert at == 46
+}
+
+test "a file of calls is an array of rows of strings" {
+    assert parse_rows(r#"[["b","0xff","-2"]]"#)?[0] == ["b", "0xff", "-2"]
+    for text in ["[[]]", r#"[["f",2]]"#, "[{}]", "123", "[", ""] {
+        assert try { let _ = parse_rows(text)?; false } catch { BadValue { why } => why.len() > 0 }
+    }
+}

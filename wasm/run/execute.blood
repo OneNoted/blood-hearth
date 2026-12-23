@@ -1,0 +1,147 @@
+namespace wasm
+
+@derive(Copy)
+pub enum Exit { Call(u32), Return }
+
+pub fn Instance.execute<W: Watch>(mut vm: Instance, p: Program, code: Code, frame: Frame, mut watch: W) -> Exit fails { Trap } {
+    let pc = frame.pc
+    let height = vm.height
+    let steps = vm.steps
+    let base = frame.base
+    let depth = vm.frames.len()
+    let exit = try { vm.interpret(p, code, frame.function, base, depth, mut pc, mut height, mut steps, mut watch)? } catch {
+        fault => {
+            vm.settle(pc, height, steps)
+            fail Trap { at: code.body.offsets[pc - 1].to_u64(), fault }
+        },
+    }
+    vm.settle(pc, height, steps)
+    exit
+}
+
+priv fn Instance.settle(mut vm: Instance, pc: u64, height: u64, steps: u64) {
+    vm.frames[vm.frames.len() - 1].pc = pc
+    vm.height = height
+    vm.steps = steps
+}
+
+priv fn Instance.interpret<W: Watch>(
+    mut vm: Instance, p: Program, code: Code, function: u32, base: u64, depth: u64,
+    mut pc: u64, mut height: u64, mut steps: u64, mut watch: W,
+) -> Exit fails { Fault } {
+    let instrs = code.body.instrs.view_of()
+    let limit = vm.budget.steps
+    while pc < instrs.len() {
+        let instr = instrs[pc]
+        pc += 1
+        if steps == limit { fail .OutOfSteps }
+        watch.on_step(Moment { function, pc: pc - 1, depth, step: steps }, code, vm.stack, base, height)
+        steps += 1
+        match instr {
+            .Nop | .Block(_) | .Loop(_) | .End => {},
+            .Unreachable => fail .Unreachable,
+            .If { jump, .. } => {
+                height -= 1
+                if vm.stack[height] == 0 { pc = code.jumps[jump].to.to_u64() }
+            },
+            .Else { jump } => { pc = code.jumps[jump].to.to_u64() },
+            .Br { jump, .. } | .Return { jump } => vm.jump(code.jumps[jump], base, mut pc, mut height),
+            .BrIf { jump, .. } => {
+                height -= 1
+                if vm.stack[height] != 0 { vm.jump(code.jumps[jump], base, mut pc, mut height) }
+            },
+            .BrTable { count, jump, .. } => {
+                height -= 1
+                let chosen = std.num.min(vm.stack[height], count.to_u64())
+                vm.jump(code.jumps[jump.to_u64() + chosen], base, mut pc, mut height)
+            },
+            .Call(callee) => return .Call(callee),
+            .CallIndirect { sig, table } => {
+                height -= 1
+                return .Call(vm.callee(p, table, vm.stack[height], sig)?)
+            },
+            .Drop => { height -= 1 },
+            .Select(_) => {
+                height -= 2
+                if vm.stack[height + 1] == 0 { vm.stack[height - 1] = vm.stack[height] }
+            },
+            .LocalGet(i) => {
+                vm.stack[height] = vm.stack[base + i.to_u64()]
+                height += 1
+            },
+            .LocalSet(i) => {
+                height -= 1
+                vm.stack[base + i.to_u64()] = vm.stack[height]
+            },
+            .LocalTee(i) => { vm.stack[base + i.to_u64()] = vm.stack[height - 1] },
+            .GlobalGet(i) => {
+                vm.stack[height] = vm.globals[i]
+                height += 1
+            },
+            .GlobalSet(i) => {
+                height -= 1
+                vm.globals[i] = vm.stack[height]
+            },
+            .Load(access, address) => {
+                vm.stack[height - 1] = load(vm.memory, vm.stack[height - 1] + address.offset.to_u64(), access)?
+            },
+            .Store(access, address) => {
+                height -= 2
+                store(mut vm.memory, vm.stack[height] + address.offset.to_u64(), access, vm.stack[height + 1])?
+            },
+            .I32Const(bits) | .F32Const(bits) => {
+                vm.stack[height] = bits.to_u64()
+                height += 1
+            },
+            .I64Const(bits) | .F64Const(bits) => {
+                vm.stack[height] = bits
+                height += 1
+            },
+            .IntTest(_) => { vm.stack[height - 1] = truth(vm.stack[height - 1] == 0) },
+            .IntCompare(w, op) => {
+                height -= 1
+                vm.stack[height - 1] = truth(int_compare(op, vm.stack[height - 1], vm.stack[height], w.bits()))
+            },
+            .IntUnary(w, op) => { vm.stack[height - 1] = int_unary(op, vm.stack[height - 1], w.bits()) },
+            .IntBinary(w, op) => {
+                height -= 1
+                vm.stack[height - 1] = int_binary(op, vm.stack[height - 1], vm.stack[height], w.bits())?
+            },
+            .FloatCompare(w, op) => {
+                height -= 1
+                vm.stack[height - 1] = truth(float_compare(op, vm.stack[height - 1], vm.stack[height], w))
+            },
+            .FloatUnary(w, op) => { vm.stack[height - 1] = float_unary(op, vm.stack[height - 1], w) },
+            .FloatBinary(w, op) => {
+                height -= 1
+                vm.stack[height - 1] = float_binary(op, vm.stack[height - 1], vm.stack[height], w)
+            },
+            .Convert(conversion) => { vm.stack[height - 1] = convert(conversion, vm.stack[height - 1])? },
+            other => vm.manage(p, other, mut height)?,
+        }
+    }
+    .Return
+}
+
+@inline(always)
+priv fn truth(b: bool) -> u64 { if b { 1 } else { 0 } }
+
+@inline
+priv fn Instance.jump(mut vm: Instance, j: Jump, base: u64, mut pc: u64, mut height: u64) {
+    let to = base + j.base.to_u64()
+    let keep = j.keep.to_u64()
+    if keep == 1 { vm.stack[to] = vm.stack[height - 1] }
+    else if keep > 1 { vm.stack.copy_within(to, height - keep, keep) }
+    height = to + keep
+    pc = j.to.to_u64()
+}
+
+priv fn Instance.callee(vm: Instance, p: Program, table: u32, entry: u64, sig: u32) -> u32 fails { Fault } {
+    if entry >= vm.tables[table].len() { fail .TableBounds }
+    let bits = vm.tables[table][entry]
+    if bits == NULL { fail .NullReference }
+    let types = p.module.types.view_of()
+    let found = p.module.functions[bits].sig
+    if found != sig && types[found] != types[sig] { fail .WrongSignature }
+    bits.to_u32()
+}

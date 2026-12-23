@@ -1,0 +1,73 @@
+namespace wasm
+
+@derive(Copy)
+pub struct Jump {
+    pub to: u32
+    pub keep: u32
+    pub base: u32
+}
+
+pub struct Code {
+    pub body: Body
+    pub jumps: Vec<Jump>
+    pub tops: Vec<Option<ValType>>
+    pub params: u32
+    pub results: u32
+    pub locals: u32
+    pub peak: u32
+}
+
+@derive(Copy)
+pub enum Routine {
+    Host { import: u32 }
+    Guest { code: u32 }
+    Opaque { gap: u32 }
+}
+
+pub struct Gap {
+    pub function: u32
+    pub at: u64
+    pub why: str
+}
+
+pub struct Program {
+    pub module: Module
+    pub routines: Vec<Routine>
+    pub codes: Vec<Code>
+    pub gaps: Vec<Gap>
+}
+
+pub fn Program.load(move bytes: Vec<u8>) -> Program fails { Error } {
+    let module = Module.parse(move bytes)?
+    let context = Context.new(module)
+    let checker = Checker.new()
+    let routines: Vec<Routine> = Vec.with_capacity(module.functions.len())
+    let codes: Vec<Code> = []
+    let gaps: Vec<Gap> = []
+    for i in 0..module.imports.len() {
+        if module.imports[i].item is .Func(_) { routines.push(.Host(i.to_u32())) }
+    }
+    for i in routines.len()..module.functions.len() {
+        let function = i.to_u32()
+        let .Some(definition) = module.functions[i].body else { continue }
+        try {
+            codes.push(checker.check(context, module.functions[i].sig, definition)?)
+            routines.push(.Guest((codes.len() - 1).to_u32()))
+        } catch {
+            Error.Unsupported { at, why } => {
+                routines.push(.Opaque(gaps.len().to_u32()))
+                gaps.push(Gap { function, at, why })
+            },
+            other => fail other,
+        }
+    }
+    Program { module: move module, routines: move routines, codes: move codes, gaps: move gaps }
+}
+
+pub fn Program.instructions(p: Program) -> u64 {
+    p.codes.fold(0) { sum, code => sum + code.body.instrs.len() }
+}
+
+pub fn Program.code(p: Program, function: u32) -> Option<view Code> {
+    if p.routines[function] is .Guest(code) { .Some(p.codes[code]) } else { .None }
+}

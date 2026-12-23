@@ -1,0 +1,66 @@
+namespace wasm
+
+pub struct Tally {
+    pub calls: u64 = 0
+    pub own: u64 = 0
+    pub total: u64 = 0
+    pub visits: Vec<u64>
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Edge {
+    pub caller: u32
+    pub callee: u32
+    pub at: u64
+    pub count: u64
+}
+
+@derive(Copy)
+priv struct Open {
+    function: u32
+    since: u64
+}
+
+pub struct Meter {
+    pub tallies: Vec<Tally>
+    pub edges: Vec<Edge> = []
+    pub depth: u64 = 0
+    priv open: Vec<Open> = []
+    priv sites: std.BTreeMap<(u64, u32), u64> = std.BTreeMap.new()
+}
+
+pub fn Meter.new(p: Program) -> Meter {
+    let tallies: Vec<Tally> = Vec.with_capacity(p.routines.len())
+    for i in 0..p.routines.len() {
+        let size = if p.code(i.to_u32()) is .Some(code) { code.body.instrs.len() } else { 0 }
+        tallies.push(Tally { visits: Vec.filled(size, 0) })
+    }
+    Meter { tallies: move tallies }
+}
+
+impl Watch for Meter {
+    @inline
+    fn on_step(mut m: Meter, now: Moment, _code: Code, _stack: [u64], _base: u64, _height: u64) {
+        m.depth = std.num.max(m.depth, now.depth)
+        m.tallies[now.function].own += 1
+        m.tallies[now.function].visits[now.pc] += 1
+    }
+
+    fn on_call(mut m: Meter, function: u32, at: u64, step: u64) {
+        m.tallies[function].calls += 1
+        if !m.open.is_empty() {
+            let i = m.sites.get_cloned((at, function)) ?? m.edges.len()
+            if i == m.edges.len() {
+                m.sites.insert((at, function), i)
+                m.edges.push(Edge { caller: m.open[m.open.len() - 1].function, callee: function, at, count: 0 })
+            }
+            m.edges[i].count += 1
+        }
+        m.open.push(Open { function, since: step })
+    }
+
+    fn on_return(mut m: Meter, step: u64) {
+        let .Some(call) = m.open.try_pop() else { return }
+        m.tallies[call.function].total += step - call.since
+    }
+}

@@ -1,0 +1,135 @@
+namespace wasm
+
+priv fn parse_error(payload: [u8]) -> str {
+    try {
+        let _ = Module.parse(module_of(payload))?
+        ""
+    } catch { problem => problem.text() }
+}
+
+test "custom sections may stand anywhere" {
+    let m = Module.parse(module_of([0, 2, 1, 97, 1, 1, 0, 0, 1, 0]))?
+    assert m.sections.len() == 3
+    assert m.sections[0].name == "a" && m.sections[2].name == ""
+    assert m.sections[1].at == 12 && m.sections[1].body == Span { start: 14, end: 15 }
+}
+
+test "the data count stands before the code although its number is higher" {
+    assert parse_error([12, 1, 0, 10, 1, 0, 11, 1, 0]) == ""
+    assert parse_error([10, 1, 0, 12, 1, 0]).contains("byte 11: data count section is repeated or out of order")
+    assert parse_error([1, 1, 0, 0, 1, 0, 1, 1, 0]).starts_with("byte 14:")
+    assert parse_error([14, 0]) == "byte 8: section 14 (not supported)"
+}
+
+test "a wrong header and cut sections are reported where they are" {
+    assert refusal([0, 97, 115]) == "byte 0: not a WebAssembly module"
+    assert refusal([0, 97, 115, 109, 2, 0, 0, 0]).starts_with("byte 4:")
+    assert parse_error([1, 3, 0]).starts_with("byte 10:")
+    assert parse_error([0, 2, 2, 65, 1, 1, 0]).starts_with("byte 11:")
+    assert parse_error([0, 2, 1, 255]) == "byte 10: name is not UTF-8"
+    assert parse_error([1, 128, 128, 128, 128, 16]) == "byte 13: integer exceeds 32 bits"
+}
+
+test "an exported constant has its code after the local declarations" {
+    let m = Module.parse(answering_42())?
+    let .Some(body) = m.functions[0].body else { fail std.NotFound {} }
+    assert body.code == Span { start: 31, end: 34 }
+    assert m.exported("a") == .Some(0) && m.exported("b") is .None
+}
+
+test "a type can return several values" {
+    let m = Module.parse(module_of([1, 7, 1, 96, 1, 126, 2, 127, 124]))?
+    assert m.types[0].text() == "(i64) -> (i32, f64)"
+}
+
+test "exports need unique names and existing items" {
+    let wrong_type = answering_42()
+    wrong_type[18] = 9
+    assert refusal(wrong_type).contains("type 9 does not exist")
+    let wrong_function = answering_42()
+    wrong_function[25] = 1
+    assert refusal(wrong_function).contains("function 1 does not exist")
+    assert parse_error([5, 3, 1, 0, 0, 7, 9, 2, 1, 120, 2, 0, 1, 120, 2, 0]).contains("\"x\" is exported twice")
+    assert parse_error([5, 3, 1, 0, 0, 7, 5, 1, 1, 109, 2, 1]).contains("memory 1 does not exist")
+}
+
+test "every function has exactly one body" {
+    assert parse_error([1, 4, 1, 96, 0, 0, 3, 2, 1, 0]).contains("fewer bodies than functions")
+    assert parse_error([10, 4, 1, 2, 0, 11]).contains("more bodies than functions")
+    assert parse_error([1, 2, 0, 0]).contains("trailing bytes")
+}
+
+test "a count larger than its section is refused before anything is allocated" {
+    assert parse_error([1, 5, 255, 255, 255, 255, 15]).contains("4294967295 entries cannot fit")
+}
+
+test "a function declares at most fifty thousand locals" {
+    assert parse_error([1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 10, 1, 8, 2, 128, 128, 2, 127, 128, 128, 2, 126, 11])
+        .contains("more than 50000 locals")
+    let m = Module.parse(module_of([1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 1, 208, 134, 3, 127, 11]))?
+    let .Some(body) = m.functions[0].body else { fail std.NotFound {} }
+    assert body.locals.len() == 1 && body.locals[0].count == 50_000
+}
+
+priv fn visitor() -> Vec<u8> {
+    module_of([
+        1, 9, 2, 96, 1, 127, 0, 96, 0, 1, 126,
+        2, 30, 4, 1, 109, 1, 102, 0, 0, 1, 109, 1, 116, 1, 112, 0, 3, 1, 109, 1, 103, 3, 127, 1, 1, 109, 1, 98, 2, 1, 1, 2,
+        3, 2, 1, 1,
+        7, 9, 2, 1, 120, 0, 0, 1, 121, 0, 1,
+        10, 6, 1, 4, 0, 66, 5, 11,
+    ])
+}
+
+test "imports come first in each index space" {
+    let m = Module.parse(visitor())?
+    assert m.functions.len() == 2 && m.functions[0].body is .None && m.functions[1].body is .Some(_)
+    assert m.imports.len() == 4 && m.imports[3].item is .Memory(0)
+    assert m.tables[0].imported && m.tables[0].limits.text() == "min=3"
+    assert m.memories[0].limits.text() == "min=1 max=2"
+    assert m.globals[0].mutable && m.globals[0].init is .None
+}
+
+test "a broken import cannot borrow from the next section" {
+    assert parse_error([2, 5, 1, 0, 0, 0, 5]).contains("type 5 does not exist")
+    assert parse_error([2, 7, 1, 0, 0, 2, 1, 3, 2]).contains("maximum is smaller")
+    assert parse_error([2, 6, 1, 0, 0, 3, 127, 8]).contains("mutability")
+    assert parse_error([2, 5, 1, 0, 0, 4, 0]).contains("import kind 4")
+}
+
+priv fn counting_global() -> Vec<u8> {
+    module_of([
+        1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0,
+        6, 6, 1, 127, 1, 65, 41, 11, 7, 9, 2, 1, 97, 0, 0, 1, 103, 3, 0,
+        10, 13, 1, 11, 0, 35, 0, 65, 1, 106, 36, 0, 35, 0, 11,
+    ])
+}
+
+test "globals start from a constant of their own type" {
+    assert outcome(counting_global(), [], 10) == "42"
+    for (at, value, why) in [
+        (23u64, 0u8, "global 0 cannot change"), (23, 2, "mutability"), (24, 66, "expected i32, found i64"),
+        (26, 1, "several instructions"), (37, 1, "global 1 does not exist"),
+    ] {
+        let bytes = counting_global()
+        bytes[at] = value
+        assert refusal(bytes).contains(why)
+    }
+}
+
+test "the start function exists and takes and returns nothing" {
+    assert outcome(seeded_by_start(), [], 5) == "41"
+    let bytes = seeded_by_start()
+    bytes[40] = 1
+    assert refusal(bytes).contains("takes nothing and returns nothing")
+    bytes[40] = 2
+    assert refusal(bytes).contains("function 2 does not exist")
+}
+
+test "segments need a table, a memory and a matching count" {
+    assert parse_error([5, 3, 1, 0, 0, 12, 1, 1]).contains("data count and data section differ")
+    assert parse_error([11, 6, 1, 0, 65, 0, 11, 0]).contains("memory 0 does not exist")
+    assert parse_error([4, 5, 1, 112, 1, 3, 2]).contains("maximum is smaller")
+    assert parse_error([4, 4, 1, 127, 0, 1]).contains("a table holds references")
+    assert parse_error([5, 5, 2, 0, 1, 0, 1]).contains("more than one memory")
+}

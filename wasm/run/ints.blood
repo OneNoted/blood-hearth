@@ -1,0 +1,80 @@
+namespace wasm
+
+@inline(always)
+priv fn signed(a: u64, bits: u64) -> i64 { if bits == 32 { a.to_i32().to_i64() } else { a.to_i64() } }
+
+@inline(always)
+@overflow(wrap)
+priv fn extend(a: u64, from: u64, bits: u64) -> u64 {
+    let gap = (64 - from).to_i64()
+    ((a << gap.to_u64()).to_i64() >> gap).to_u64() & low_bits(bits)
+}
+
+@inline(always)
+priv fn int_unary(op: IntUnary, a: u64, bits: u64) -> u64 {
+    match op {
+        .Clz => a.leading_zeros() + bits - 64,
+        .Ctz => std.num.min(a.trailing_zeros(), bits),
+        .Popcnt => a.popcount(),
+        .Extend8 => extend(a, 8, bits),
+        .Extend16 => extend(a, 16, bits),
+        .Extend32 => extend(a, 32, bits),
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn int_binary(op: IntBinary, a: u64, b: u64, bits: u64) -> u64 fails { Fault } {
+    let mask = low_bits(bits)
+    let shift = b & (bits - 1)
+    match op {
+        .Add => (a + b) & mask,
+        .Sub => (a - b) & mask,
+        .Mul => (a * b) & mask,
+        .DivS => {
+            if b == 0 { fail .DivideByZero }
+            if b == mask {
+                if a == 1 << (bits - 1) { fail .IntegerOverflow }
+                return (0 - a) & mask
+            }
+            (signed(a, bits) / signed(b, bits)).to_u64() & mask
+        },
+        .DivU => {
+            if b == 0 { fail .DivideByZero }
+            a / b
+        },
+        .RemS => {
+            if b == 0 { fail .DivideByZero }
+            if b == mask { return 0 }
+            (signed(a, bits) % signed(b, bits)).to_u64() & mask
+        },
+        .RemU => {
+            if b == 0 { fail .DivideByZero }
+            a % b
+        },
+        .And => a & b,
+        .Or => a | b,
+        .Xor => a ^ b,
+        .Shl => (a << shift) & mask,
+        .ShrS => (signed(a, bits) >> shift.to_i64()).to_u64() & mask,
+        .ShrU => a >> shift,
+        .Rotl => ((a << shift) | (a >> (bits - shift))) & mask,
+        .Rotr => ((a >> shift) | (a << (bits - shift))) & mask,
+    }
+}
+
+@inline(always)
+priv fn int_compare(op: IntCompare, a: u64, b: u64, bits: u64) -> bool {
+    match op {
+        .Eq => a == b,
+        .Ne => a != b,
+        .LtS => signed(a, bits) < signed(b, bits),
+        .LtU => a < b,
+        .GtS => signed(a, bits) > signed(b, bits),
+        .GtU => a > b,
+        .LeS => signed(a, bits) <= signed(b, bits),
+        .LeU => a <= b,
+        .GeS => signed(a, bits) >= signed(b, bits),
+        .GeU => a >= b,
+    }
+}

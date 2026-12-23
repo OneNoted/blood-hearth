@@ -1,0 +1,79 @@
+namespace wasm
+
+@derive(Copy, Eq)
+pub enum SectionKind {
+    Custom
+    Type
+    Import
+    Function
+    Table
+    Memory
+    Global
+    Export
+    Start
+    Element
+    Code
+    Data
+    DataCount
+}
+
+priv const SECTIONS: [SectionKind; 13] = [
+    .Custom, .Type, .Import, .Function, .Table, .Memory, .Global, .Export, .Start, .Element, .Code, .Data, .DataCount,
+]
+
+pub struct Section {
+    pub kind: SectionKind
+    pub name: str
+    pub at: u64
+    pub body: Span
+}
+
+pub fn SectionKind.name(k: SectionKind) -> str {
+    match k {
+        .Custom => "custom",
+        .Type => "type",
+        .Import => "import",
+        .Function => "function",
+        .Table => "table",
+        .Memory => "memory",
+        .Global => "global",
+        .Export => "export",
+        .Start => "start",
+        .Element => "element",
+        .Code => "code",
+        .Data => "data",
+        .DataCount => "data count",
+    }
+}
+
+priv fn rank(id: u8) -> u8 {
+    match id {
+        12 => 10,
+        10 | 11 => id + 1,
+        _ => id,
+    }
+}
+
+pub fn read_sections(src: [u8]) -> Vec<Section> fails { Error } {
+    let r = Reader.new(src)
+    if src.len() < 8 || src[0..4] != b"\0asm" { fail .Invalid { at: 0, why: "not a WebAssembly module" } }
+    if src[4..8] != b"\x01\0\0\0" { fail .Unsupported { at: 4, why: "only version 1 core modules" } }
+    let _ = r.take(8)?
+    let sections: Vec<Section> = []
+    let last: u8 = 0
+    while !r.is_empty() {
+        let at = r.at
+        let id = r.byte()?
+        if id >= SECTIONS.len() { fail .Unsupported { at, why: "section $id" } }
+        if id != 0 {
+            if rank(id) <= last { fail .Invalid { at, why: "${SECTIONS[id].name()} section is repeated or out of order" } }
+            last = rank(id)
+        }
+        let len = r.u32()?
+        let body = r.take(len.to_u64())?
+        let inner = Reader.over(src, body)
+        let name = if id == 0 { inner.name()? } else { SECTIONS[id].name() }
+        sections.push(Section { kind: SECTIONS[id], name, at, body })
+    }
+    sections
+}

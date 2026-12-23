@@ -1,0 +1,40 @@
+namespace wasm
+
+@derive(Copy, Eq, std.Json)
+pub struct Call {
+    pub index: u32
+    pub parent: u64
+    pub at: u64
+    pub start: u64
+    pub stop: u64
+}
+
+pub const MAX_RECORDED_STEPS: u64 = 262_144
+
+pub struct Recorder {
+    pub meter: Meter
+    pub calls: Vec<Call> = []
+    pub offsets: Vec<u32> = []
+    priv open: Vec<u64> = []
+}
+
+pub fn Recorder.new(p: Program) -> Recorder { Recorder { meter: Meter.new(p) } }
+
+impl Watch for Recorder {
+    fn on_step(mut r: Recorder, now: Moment, code: Code, stack: [u64], base: u64, height: u64) {
+        r.meter.on_step(now, code, stack, base, height)
+        r.offsets.push(code.body.offsets[now.pc])
+    }
+
+    fn on_call(mut r: Recorder, function: u32, at: u64, step: u64) {
+        r.meter.on_call(function, at, step)
+        let parent = if r.open.is_empty() { 0 } else { r.open[r.open.len() - 1] + 1 }
+        r.open.push(r.calls.len())
+        r.calls.push(Call { index: function, parent, at, start: step, stop: step })
+    }
+
+    fn on_return(mut r: Recorder, step: u64) {
+        r.meter.on_return(step)
+        if r.open.try_pop() is .Some(call) { r.calls[call].stop = step }
+    }
+}

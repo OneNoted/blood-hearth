@@ -1,0 +1,41 @@
+namespace wasm
+
+priv fn bits(text: str, type_: ValType) -> Option<u64> {
+    try { .Some(Value.parse(text, type_)?.bits) } catch { BadValue { .. } => .None }
+}
+
+test "integers may be written signed, unsigned or hexadecimal" {
+    assert bits("-2147483648", .I32) == .Some(0x8000_0000)
+    assert bits("4294967295", .I32) == .Some(0xffff_ffff)
+    assert bits("0xFf000001", .I32) == .Some(0xff00_0001)
+    assert bits("+0xF", .I64) == .Some(15)
+    assert bits("-0x8000000000000000", .I64) == .Some(0x8000_0000_0000_0000)
+    assert bits("18446744073709551615", .I64) == .Some(std.u64.MAX)
+}
+
+test "integers that do not fit or do not parse are refused" {
+    assert bits("18446744073709551616", .I64) is .None
+    assert bits("-2147483649", .I32) is .None
+    assert bits("0x100000000", .I32) is .None
+    for text in ["", "-", "+", "0x", "1e3", "--2", "-+2", " 2", "7a", "0xgh"] { assert bits(text, .I32) is .None }
+}
+
+test "floats and references read back as they print" {
+    for text in ["1.5", "-0.0", "3.4028234663852886e38"] {
+        assert Value.parse(text, .F64)?.text() == text
+    }
+    assert Value.parse("0.1", .F32)?.text() == "0.1"
+    assert Value.parse("null", .ExternRef)?.text() == "null"
+    assert bits("one", .F64) is .None && bits("3", .FuncRef) is .None
+}
+
+test "results print in order and an empty list as unit" {
+    assert text_of([Value { type_: .I32, bits: 0xffff_ffff }, Value { type_: .I64, bits: 1 << 63 }]) == "-1 -9223372036854775808"
+    assert text_of([]) == "()"
+}
+
+test "values are the same when their bits are, or when both are not a number" {
+    let nan = Value { type_: .F32, bits: 0x7fc0_0000 }
+    assert nan.same(Value { type_: .F32, bits: 0x7fc0_0001 })
+    assert !Value.parse("0.0", .F64)?.same(Value.parse("-0.0", .F64)?)
+}

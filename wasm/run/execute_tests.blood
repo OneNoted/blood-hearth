@@ -1,0 +1,117 @@
+namespace wasm
+
+test "integers, select and constants" {
+    assert result([65, 42]) == "42"
+    assert result([65, 127, 65, 2, 106]) == "1"
+    assert result([65, 127, 65, 0, 65, 1, 27]) == "-1"
+    assert result([65, 127, 65, 0, 65, 0, 27]) == "0"
+    assert result([66, 42, 66, 2, 126, 167]) == "84"
+}
+
+test "return drops what lies below its result" {
+    let quiet = Unwatched {}
+    let program = Program.load(body([65, 22, 65, 4, 15, 0]))?
+    let run = program.run("a", [], Budget { steps: 3 }, mut quiet)?
+    assert text_of(run.results) == "4" && run.totals.steps == 3
+}
+
+test "calls leave the caller's operands and locals alone" {
+    let bytes = module_of([
+        1, 6, 1, 96, 1, 127, 1, 127, 3, 3, 2, 0, 0, 7, 5, 1, 1, 97, 0, 1,
+        10, 30, 2, 12, 1, 1, 127, 32, 0, 65, 1, 106, 34, 1, 1, 11,
+        15, 0, 65, 7, 32, 0, 16, 0, 32, 0, 106, 106, 1, 1, 1, 11,
+    ])
+    assert outcome(bytes, ["20"], 100) == "48"
+    assert outcome(bytes, [], 100) == "expected 1 arguments (i32), got 0"
+}
+
+test "several results come back in order" {
+    let bytes = module_of([
+        1, 7, 1, 96, 1, 127, 2, 126, 127, 3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0, 10, 8, 1, 6, 0, 66, 127, 32, 0, 11,
+    ])
+    assert outcome(bytes, ["77"], 100) == "-1 77"
+}
+
+test "a trap names the instruction that caused it" {
+    assert result([0]) == "byte 31: unreachable executed"
+    assert result([65, 1, 65, 0, 110]) == "byte 35: division by zero"
+    assert outcome(body([16, 0]), [], 25) == "byte 31: the instruction limit is reached"
+    assert outcome(body([16, 0]), [], 1_000_000) == "byte 31: calls nest too deeply"
+    assert outcome(answering_42(), [], 1) == "byte 33: the instruction limit is reached"
+    assert outcome(body([3, 64, 12, 0, 11, 65, 0]), [], 15) == "byte 33: the instruction limit is reached"
+}
+
+test "an if runs one arm" {
+    assert result([65, 1, 4, 127, 65, 41, 5, 0, 11]) == "41"
+    assert result([65, 0, 4, 127, 65, 41, 5, 0, 11]).contains("unreachable")
+    assert result([65, 0, 4, 127, 0, 5, 65, 2, 11]) == "2"
+    assert result([65, 0, 4, 64, 0, 11, 65, 7]) == "7"
+}
+
+test "blocks nest and hand their values out" {
+    assert result([65, 2, 2, 127, 65, 4, 11, 106]) == "6"
+    assert result([3, 127, 2, 127, 65, 8, 11, 11]) == "8"
+    assert result([2, 127, 3, 127, 65, 7, 15, 11, 11]) == "7"
+}
+
+test "a block may take parameters" {
+    let bytes = module_of([
+        1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0,
+        10, 14, 1, 12, 0, 65, 8, 32, 0, 4, 0, 65, 1, 106, 11, 11,
+    ])
+    assert outcome(bytes, ["0"], 100) == "8" && outcome(bytes, ["1"], 100) == "9"
+}
+
+test "a branch keeps its result and drops the rest" {
+    assert result([2, 127, 65, 12, 65, 9, 12, 0, 0, 11]) == "9"
+    assert result([65, 12, 65, 23, 12, 0, 0]) == "23"
+    assert result([2, 127, 65, 7, 65, 0, 13, 0, 65, 3, 106, 11]) == "10"
+    assert result([2, 127, 65, 7, 65, 1, 13, 0, 65, 3, 106, 11]) == "7"
+}
+
+test "a branch table falls back to its default" {
+    assert result([2, 127, 2, 127, 65, 41, 65, 0, 14, 1, 0, 1, 11, 65, 1, 106, 11]) == "42"
+    assert result([2, 127, 2, 127, 65, 41, 65, 127, 14, 1, 0, 1, 11, 65, 1, 106, 11]) == "41"
+}
+
+test "a loop takes new parameters each time around" {
+    let bytes = module_of([
+        1, 6, 1, 96, 1, 127, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0,
+        10, 18, 1, 16, 0, 32, 0, 3, 0, 65, 1, 107, 34, 0, 32, 0, 13, 0, 11, 11,
+    ])
+    assert outcome(bytes, ["201"], 10_000) == "0"
+    assert outcome(bytes, ["0"], 101).contains("instruction limit")
+}
+
+test "startup shares the budget with the call" {
+    assert outcome(seeded_by_start(), [], 5) == "41"
+    assert outcome(seeded_by_start(), [], 4).contains("instruction limit")
+    let bytes = seeded_by_start()
+    bytes[46] = 0
+    bytes[47] = 1
+    assert outcome(bytes, [], 100) == "byte 46: unreachable executed"
+}
+
+test "globals change and start afresh in each instance" {
+    let program = Program.load(counting_global())?
+    let quiet = Unwatched {}
+    let vm = program.boot(Budget {})?
+    for expected in [42u64, 43] {
+        vm.complete(program, 0, [], mut quiet)?
+        assert vm.results() == [expected] && vm.globals == [expected]
+    }
+    assert program.boot(Budget {})?.globals == [41]
+}
+
+test "an import without an answer stops the call" {
+    let program = Program.load(sensor())?
+    let quiet = Unwatched {}
+    let vm = program.boot(Budget {})?
+    let pause = vm.call(program, 1, [8], mut quiet)?
+    assert pause is .Host { function: 0, at } && at == program.codes[0].body.offsets[1]
+    assert vm.arguments(1) == [8]
+    assert vm.reply(program, 0, [30], mut quiet)? is .Finished
+    assert vm.results() == [31] && vm.steps == 5
+    let why = try { vm.complete(program, 0, [1], mut quiet)?; "" } catch { trap => trap.fault.text(program) }
+    assert why == "nothing answers the import m.f"
+}

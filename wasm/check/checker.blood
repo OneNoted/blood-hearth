@@ -1,0 +1,406 @@
+namespace wasm
+
+priv const MAX_WORK: u64 = 100_000_000
+
+pub struct Context {
+    pub module: view Module
+    priv shapes: Vec<Signature>
+    priv declared: Vec<bool>
+}
+
+pub fn Context.new(m: Module) -> Context {
+    let shapes = m.types.clone()
+    shapes.push(Signature { params: [], results: [] })
+    for type_ in SINGLE { shapes.push(Signature { params: [], results: [type_] }) }
+    let declared: Vec<bool> = Vec.filled(m.functions.len(), false)
+    for e in m.exports { if e.item is .Func(i) { declared[i] = true } }
+    for g in m.globals { if g.init is .Some(.Func(i)) { declared[i] = true } }
+    for e in m.elements { for item in e.items { if item is .Func(i) { declared[i] = true } } }
+    Context { module: m, shapes: move shapes, declared: move declared }
+}
+
+priv const SINGLE: [ValType; 7] = [.I32, .I64, .F32, .F64, .V128, .FuncRef, .ExternRef]
+
+priv fn Context.shape(x: Context, t: BlockType) -> u32 {
+    let own = x.module.types.len()
+    match t {
+        .Func(sig) => sig,
+        .Empty => own.to_u32(),
+        .Value(type_) => (own + 1 + (std.slice.find_index(SINGLE) { t => t == type_ } ?? 0)).to_u32(),
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Opener { Function, Block, Loop, If, Else }
+
+priv struct Scope {
+    opener: Opener
+    shape: u32
+    floor: u64
+    start: u32
+    dead: bool = false
+    waiting: Vec<u32> = []
+}
+
+@derive(Copy)
+priv enum Target { Start(u32), End(u32) }
+
+@derive(Copy)
+priv struct TypeRun {
+    end: u32
+    type_: ValType
+}
+
+pub struct Checker {
+    priv locals: Vec<TypeRun> = []
+    priv stack: Vec<Option<ValType>> = []
+    priv scopes: Vec<Scope> = []
+    priv jumps: Vec<Jump> = []
+    priv peak: u64 = 0
+    priv work: u64 = 0
+    priv at: u64 = 0
+}
+
+pub fn Checker.new() -> Checker { Checker {} }
+
+pub fn Checker.check(mut c: Checker, x: Context, sig: u32, d: Definition) -> Code fails { Error } {
+    let params = x.shapes[sig].params.view_of()
+    let results = x.shapes[sig].results.view_of()
+    c.at = d.code.start
+    c.known(params)?
+    c.known(results)?
+    c.locals.clear()
+    for type_ in params { c.declare(1, type_) }
+    for run in d.locals {
+        c.known([run.type_])?
+        c.declare(run.count, run.type_)
+    }
+    let body = Body.decode(x.module.bytes, d.code)?
+    c.stack.clear()
+    c.scopes.clear()
+    c.scopes.push(Scope { opener: .Function, shape: sig, floor: 0, start: 0 })
+    c.jumps = Vec.filled(body.jumps.to_u64(), Jump { to: 0, keep: 0, base: 0 })
+    c.peak = 0
+    let tops: Vec<Option<ValType>> = Vec.with_capacity(body.instrs.len())
+    for pc in 0..body.instrs.len() {
+        c.at = body.offsets[pc].to_u64()
+        tops.push(if c.stack.is_empty() { .None } else { c.stack[c.stack.len() - 1] })
+        c.step(x, body, pc.to_u32())?
+        c.peak = std.num.max(c.peak, c.stack.len())
+    }
+    let locals = c.local_count()
+    Code {
+        body: move body, jumps: std.mem.take(mut c.jumps), tops: move tops, params: params.len().to_u32(),
+        results: results.len().to_u32(), locals, peak: locals + c.peak.to_u32(),
+    }
+}
+
+priv fn Checker.declare(mut c: Checker, count: u32, type_: ValType) {
+    if count > 0 { c.locals.push(TypeRun { end: c.local_count() + count, type_ }) }
+}
+
+priv fn Checker.local_count(c: Checker) -> u32 {
+    if c.locals.is_empty() { 0 } else { c.locals[c.locals.len() - 1].end }
+}
+
+priv fn Checker.local(c: Checker, index: u32) -> ValType fails { Error } {
+    let run = std.slice.partition_point(c.locals) { run => run.end <= index }
+    if run == c.locals.len() { fail c.invalid("local $index does not exist") }
+    c.locals[run].type_
+}
+
+priv fn Checker.invalid(c: Checker, move why: str) -> Error { .Invalid { at: c.at, why } }
+
+priv fn Checker.known(c: Checker, types: [ValType]) fails { Error } {
+    for type_ in types {
+        if type_ is .V128 { fail .Unsupported { at: c.at, why: "v128 values" } }
+    }
+}
+
+priv fn Checker.charge(mut c: Checker, types: u64) fails { Error } {
+    c.work += types
+    if c.work > MAX_WORK { fail .Unsupported { at: c.at, why: "a module whose types take this long to check" } }
+}
+
+priv fn Checker.push(mut c: Checker, type_: ValType) { c.stack.push(.Some(type_)) }
+
+priv fn Checker.pop_any(mut c: Checker) -> Option<ValType> fails { Error } {
+    let scope = c.scopes[c.scopes.len() - 1]
+    if c.stack.len() > scope.floor { return c.stack.pop() ?? .None }
+    if scope.dead { return .None }
+    fail c.invalid("an operand is missing")
+}
+
+priv fn Checker.pop(mut c: Checker, expected: ValType) fails { Error } {
+    if c.pop_any()? is .Some(found) && found != expected {
+        fail c.invalid("expected ${expected.name()}, found ${found.name()}")
+    }
+}
+
+priv fn Checker.push_all(mut c: Checker, types: [ValType]) fails { Error } {
+    c.charge(types.len())?
+    for type_ in types { c.push(type_) }
+}
+
+priv fn Checker.pop_all(mut c: Checker, types: [ValType]) fails { Error } {
+    c.charge(types.len())?
+    c.take(types)?
+}
+
+priv fn Checker.kill(mut c: Checker) {
+    let top = c.scopes.len() - 1
+    c.scopes[top].dead = true
+    c.stack.truncate(c.scopes[top].floor)
+}
+
+priv fn Checker.open(mut c: Checker, x: Context, opener: Opener, type_: BlockType, pc: u32) fails { Error } {
+    if type_ is .Func(sig) && sig >= x.module.types.len() { fail c.invalid("type $sig does not exist") }
+    let shape = x.shape(type_)
+    let params = x.shapes[shape].params.view_of()
+    c.known(params)?
+    c.known(x.shapes[shape].results)?
+    c.pop_all(params)?
+    c.scopes.push(Scope { opener, shape, floor: c.stack.len(), start: pc + 1 })
+    c.push_all(params)?
+}
+
+priv fn Checker.close(mut c: Checker, x: Context) -> Scope fails { Error } {
+    let top = c.scopes[c.scopes.len() - 1]
+    c.pop_all(x.shapes[top.shape].results)?
+    if c.stack.len() > top.floor { fail c.invalid("operands are left over at the end of the block") }
+    c.scopes.pop() ?? fail c.invalid("no block is open")
+}
+
+priv fn Checker.end(mut c: Checker, x: Context, pc: u32) fails { Error } {
+    let scope = c.close(x)?
+    if scope.opener is .If && x.shapes[scope.shape].params != x.shapes[scope.shape].results {
+        fail c.invalid("an if without else must return what it takes")
+    }
+    for jump in scope.waiting { c.jumps[jump].to = pc + 1 }
+    if !(scope.opener is .Function) { c.push_all(x.shapes[scope.shape].results)? }
+}
+
+priv fn Checker.otherwise(mut c: Checker, x: Context, pc: u32, jump: u32) fails { Error } {
+    if !(c.scopes[c.scopes.len() - 1].opener is .If) { fail c.invalid("else without if") }
+    let scope = c.close(x)?
+    c.jumps[scope.waiting[0]].to = pc + 1
+    scope.waiting[0] = jump
+    let shape = scope.shape
+    c.scopes.push(Scope { opener: .Else, dead: false, ..scope })
+    c.push_all(x.shapes[shape].params)?
+}
+
+priv fn Checker.target(c: Checker, depth: u32) -> Target fails { Error } {
+    if depth >= c.scopes.len() { fail c.invalid("label $depth does not exist") }
+    let scope = c.scopes[c.scopes.len() - 1 - depth.to_u64()]
+    if scope.opener is .Loop { .Start(scope.shape) } else { .End(scope.shape) }
+}
+
+priv fn Context.carried(x: Context, target: Target) -> [ValType] {
+    match target {
+        .Start(shape) => x.shapes[shape].params,
+        .End(shape) => x.shapes[shape].results,
+    }
+}
+
+priv fn Checker.link(mut c: Checker, jump: u32, depth: u32, keep: u64) {
+    let i = c.scopes.len() - 1 - depth.to_u64()
+    let base = if i == 0 { 0 } else { c.local_count() + c.scopes[i].floor.to_u32() }
+    c.jumps[jump] = Jump { to: c.scopes[i].start, keep: keep.to_u32(), base }
+    if !(c.scopes[i].opener is .Loop) { c.scopes[i].waiting.push(jump) }
+}
+
+priv fn Checker.branch(mut c: Checker, x: Context, depth: u32, jump: u32) -> Target fails { Error } {
+    let target = c.target(depth)?
+    let types = x.carried(target)
+    c.pop_all(types)?
+    c.link(jump, depth, types.len())
+    target
+}
+
+priv fn Checker.branch_table(mut c: Checker, x: Context, depths: [u32], jump: u32) fails { Error } {
+    c.pop(.I32)?
+    let expected = x.carried(c.target(depths[depths.len() - 1])?)
+    for i in 0..depths.len() {
+        let types = x.carried(c.target(depths[i])?)
+        c.charge(types.len())?
+        if !types.eq(expected) { fail c.invalid("branch targets take different types") }
+        c.link(jump + i.to_u32(), depths[i], types.len())
+    }
+    c.pop_all(expected)?
+    c.kill()
+}
+
+priv fn Checker.step(mut c: Checker, x: Context, b: Body, pc: u32) fails { Error } {
+    match b.instrs[pc] {
+        .Unreachable => c.kill(),
+        .Nop => {},
+        .Block(type_) => c.open(x, .Block, type_, pc)?,
+        .Loop(type_) => c.open(x, .Loop, type_, pc)?,
+        .If { type_, jump } => {
+            c.pop(.I32)?
+            c.open(x, .If, type_, pc)?
+            c.scopes[c.scopes.len() - 1].waiting.push(jump)
+        },
+        .Else { jump } => c.otherwise(x, pc, jump)?,
+        .End => c.end(x, pc)?,
+        .Br { depth, jump } => {
+            let _ = c.branch(x, depth, jump)?
+            c.kill()
+        },
+        .BrIf { depth, jump } => {
+            c.pop(.I32)?
+            let target = c.branch(x, depth, jump)?
+            c.push_all(x.carried(target))?
+        },
+        .BrTable { first, count, jump } => {
+            let start = first.to_u64()
+            c.branch_table(x, b.depths[start..=start + count.to_u64()], jump)?
+        },
+        .Return { jump } => {
+            let _ = c.branch(x, (c.scopes.len() - 1).to_u32(), jump)?
+            c.kill()
+        },
+        .Call(function) => {
+            if function >= x.module.functions.len() { fail c.invalid("function $function does not exist") }
+            c.call(x, x.module.functions[function].sig)?
+        },
+        .CallIndirect { sig, table } => {
+            if c.table(x, table)?.element != .FuncRef { fail c.invalid("table $table does not hold functions") }
+            if sig >= x.module.types.len() { fail c.invalid("type $sig does not exist") }
+            c.pop(.I32)?
+            c.call(x, sig)?
+        },
+        .Drop => { let _ = c.pop_any()? },
+        .Select(named) => c.select(named)?,
+        .LocalGet(i) => c.push(c.local(i)?),
+        .LocalSet(i) => c.pop(c.local(i)?)?,
+        .LocalTee(i) => c.apply([c.local(i)?], c.local(i)?)?,
+        .GlobalGet(i) => c.push(c.global(x, i)?.type_),
+        .GlobalSet(i) => {
+            let global = c.global(x, i)?
+            if !global.mutable { fail c.invalid("global $i cannot change") }
+            c.pop(global.type_)?
+        },
+        .TableGet(i) => c.apply([.I32], c.table(x, i)?.element)?,
+        .TableSet(i) => c.take([.I32, c.table(x, i)?.element])?,
+        .TableSize(i) => {
+            let _ = c.table(x, i)?
+            c.push(.I32)
+        },
+        .TableGrow(i) => c.apply([c.table(x, i)?.element, .I32], .I32)?,
+        .TableFill(i) => c.take([.I32, c.table(x, i)?.element, .I32])?,
+        .TableCopy { to, from } => {
+            if c.table(x, to)?.element != c.table(x, from)?.element { fail c.invalid("the tables hold different types") }
+            c.take([.I32, .I32, .I32])?
+        },
+        .TableInit { element, table } => {
+            if c.element(x, element)? != c.table(x, table)?.element { fail c.invalid("segment and table hold different types") }
+            c.take([.I32, .I32, .I32])?
+        },
+        .ElemDrop(i) => { let _ = c.element(x, i)? },
+        .Load(access, address) => {
+            c.memory(x, address.align, access.power)?
+            c.apply([.I32], access.type_)?
+        },
+        .Store(access, address) => {
+            c.memory(x, address.align, access.power)?
+            c.take([.I32, access.type_])?
+        },
+        .MemorySize => {
+            c.memory(x, 0, 0)?
+            c.push(.I32)
+        },
+        .MemoryGrow => {
+            c.memory(x, 0, 0)?
+            c.apply([.I32], .I32)?
+        },
+        .MemoryCopy | .MemoryFill => {
+            c.memory(x, 0, 0)?
+            c.take([.I32, .I32, .I32])?
+        },
+        .MemoryInit(i) => {
+            c.memory(x, 0, 0)?
+            c.data(x, i)?
+            c.take([.I32, .I32, .I32])?
+        },
+        .DataDrop(i) => c.data(x, i)?,
+        .I32Const(_) => c.push(.I32),
+        .I64Const(_) => c.push(.I64),
+        .F32Const(_) => c.push(.F32),
+        .F64Const(_) => c.push(.F64),
+        .IntTest(w) => c.apply([w.int()], .I32)?,
+        .IntCompare(w, _) => c.apply([w.int(), w.int()], .I32)?,
+        .IntUnary(w, _) => c.apply([w.int()], w.int())?,
+        .IntBinary(w, _) => c.apply([w.int(), w.int()], w.int())?,
+        .FloatCompare(w, _) => c.apply([w.float(), w.float()], .I32)?,
+        .FloatUnary(w, _) => c.apply([w.float()], w.float())?,
+        .FloatBinary(w, _) => c.apply([w.float(), w.float()], w.float())?,
+        .Convert(conversion) => c.apply([conversion.types().0], conversion.types().1)?,
+        .RefNull(type_) => {
+            if !type_.is_ref() { fail c.invalid("${type_.name()} is not a reference type") }
+            c.push(type_)
+        },
+        .RefIsNull => {
+            if c.pop_any()? is .Some(found) && !found.is_ref() { fail c.invalid("expected a reference, found ${found.name()}") }
+            c.push(.I32)
+        },
+        .RefFunc(i) => {
+            if i >= x.declared.len() || !x.declared[i] { fail c.invalid("function $i is not declared as a reference") }
+            c.push(.FuncRef)
+        },
+    }
+}
+
+priv fn Checker.take(mut c: Checker, types: [ValType]) fails { Error } {
+    for i in 1..=types.len() { c.pop(types[types.len() - i])? }
+}
+
+priv fn Checker.apply(mut c: Checker, takes: [ValType], gives: ValType) fails { Error } {
+    c.take(takes)?
+    c.push(gives)
+}
+
+priv fn Checker.call(mut c: Checker, x: Context, sig: u32) fails { Error } {
+    c.pop_all(x.shapes[sig].params.view_of())?
+    c.push_all(x.shapes[sig].results.view_of())?
+}
+
+priv fn Checker.select(mut c: Checker, named: Option<ValType>) fails { Error } {
+    c.pop(.I32)?
+    if named is .Some(type_) { return c.apply([type_, type_], type_)? }
+    let second = c.pop_any()?
+    let first = c.pop_any()?
+    let chosen = first ?? second ?? {
+        c.stack.push(.None)
+        return
+    }
+    if chosen.is_ref() { fail c.invalid("select on references must name their type") }
+    if second is .Some(other) && other != chosen { fail c.invalid("select between ${chosen.name()} and ${other.name()}") }
+    c.push(chosen)
+}
+
+priv fn Checker.global(c: Checker, x: Context, i: u32) -> Global fails { Error } {
+    if i >= x.module.globals.len() { fail c.invalid("global $i does not exist") }
+    x.module.globals[i]
+}
+
+priv fn Checker.table(c: Checker, x: Context, i: u32) -> Table fails { Error } {
+    if i >= x.module.tables.len() { fail c.invalid("table $i does not exist") }
+    x.module.tables[i]
+}
+
+priv fn Checker.element(c: Checker, x: Context, i: u32) -> ValType fails { Error } {
+    if i >= x.module.elements.len() { fail c.invalid("element segment $i does not exist") }
+    x.module.elements[i].type_
+}
+
+priv fn Checker.data(c: Checker, x: Context, i: u32) fails { Error } {
+    let .Some(count) = x.module.data_count else { fail c.invalid("the module has no data count") }
+    if i >= count { fail c.invalid("data segment $i does not exist") }
+}
+
+priv fn Checker.memory(c: Checker, x: Context, align: u8, power: u8) fails { Error } {
+    if x.module.memories.is_empty() { fail c.invalid("the module has no memory") }
+    if align > power { fail c.invalid("alignment exceeds the access width") }
+}

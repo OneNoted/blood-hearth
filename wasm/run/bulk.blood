@@ -1,0 +1,98 @@
+namespace wasm
+
+@inline(never)
+pub fn Instance.manage(mut vm: Instance, p: Program, instr: Instr, mut height: u64) fails { Fault } {
+    let (takes, gives): (u64, bool) = match instr {
+        .MemorySize | .TableSize(_) | .RefNull(_) | .RefFunc(_) => (0, true),
+        .MemoryGrow | .TableGet(_) | .RefIsNull => (1, true),
+        .TableGrow(_) => (2, true),
+        .TableSet(_) => (2, false),
+        .DataDrop(_) | .ElemDrop(_) => (0, false),
+        _ => (3, false),
+    }
+    height -= takes
+    let a = if takes > 0 { vm.stack[height] } else { 0 }
+    let b = if takes > 1 { vm.stack[height + 1] } else { 0 }
+    let c = if takes > 2 { vm.stack[height + 2] } else { 0 }
+    let result: u64 = 0
+    match instr {
+        .MemorySize => { result = vm.memory.len() / PAGE },
+        .MemoryGrow => { result = vm.grow_memory(a)? },
+        .MemoryFill => {
+            vm.reach(a, c)?
+            let target = vm.memory.slice_mut(a, a + c)
+            target.fill(b.to_u8())
+        },
+        .MemoryCopy => {
+            vm.reach(b, c)?
+            vm.reach(a, c)?
+            vm.memory.copy_within(a, b, c)
+        },
+        .MemoryInit(i) => {
+            let bytes = p.module.data[i].bytes
+            if b + c > (if vm.spent_data[i] { 0 } else { bytes.len() }) { fail .SegmentBounds }
+            vm.reach(a, c)?
+            vm.memory.copy_from_slice(a, p.module.bytes, bytes.start + b, c)
+        },
+        .DataDrop(i) => { vm.spent_data[i] = true },
+        .ElemDrop(i) => { vm.spent_elements[i] = true },
+        .TableInit { element, table } => {
+            if vm.spent_elements[element] && b + c > 0 { fail .SegmentBounds }
+            vm.charge(c)?
+            vm.fill_table(p.module.elements[element], table, a, b, c)?
+        },
+        .TableCopy { to, from } => vm.copy_table(to, from, a, b, c)?,
+        .TableFill(i) => {
+            if a + c > vm.tables[i].len() { fail .TableBounds }
+            vm.charge(c)?
+            for at in a..a + c { vm.tables[i][at] = b }
+        },
+        .TableSize(i) => { result = vm.tables[i].len() },
+        .TableGrow(i) => { result = vm.grow_table(p, i, a, b)? },
+        .TableGet(i) => {
+            if a >= vm.tables[i].len() { fail .TableBounds }
+            result = vm.tables[i][a]
+        },
+        .TableSet(i) => {
+            if a >= vm.tables[i].len() { fail .TableBounds }
+            vm.tables[i][a] = b
+        },
+        .RefNull(_) => { result = NULL },
+        .RefFunc(i) => { result = i.to_u64() },
+        .RefIsNull => { result = truth(a == NULL) },
+        _ => fail .Unreachable,
+    }
+    if gives {
+        vm.stack[height] = result
+        height += 1
+    }
+}
+
+priv fn Instance.reach(mut vm: Instance, at: u64, len: u64) fails { Fault } {
+    if at + len > vm.memory.len() { fail .MemoryBounds }
+    vm.charge(len)?
+}
+
+priv fn Instance.grow_memory(mut vm: Instance, by: u64) -> u64 fails { Fault } {
+    let pages = vm.memory.len() / PAGE
+    if pages + by > vm.pages { return low_bits(32) }
+    vm.charge(by * PAGE)?
+    vm.memory.resize_u8((pages + by) * PAGE, 0)
+    pages
+}
+
+priv fn Instance.grow_table(mut vm: Instance, p: Program, table: u32, fill: u64, by: u64) -> u64 fails { Fault } {
+    let size = vm.tables[table].len()
+    let max = std.num.min((p.module.tables[table].limits.max ?? std.u32.MAX).to_u64(), MAX_ENTRIES)
+    if size + by > max { return low_bits(32) }
+    vm.charge(by)?
+    for _i in 0..by { vm.tables[table].push(fill) }
+    size
+}
+
+pub fn Instance.copy_table(mut vm: Instance, to: u32, from: u32, at: u64, start: u64, count: u64) fails { Fault } {
+    if start + count > vm.tables[from].len() || at + count > vm.tables[to].len() { fail .TableBounds }
+    vm.charge(count)?
+    if to == from { return vm.tables[to].copy_within(at, start, count) }
+    for i in 0..count { vm.tables[to][at + i] = vm.tables[from][start + i] }
+}

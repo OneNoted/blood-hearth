@@ -1,0 +1,110 @@
+namespace wasm
+
+priv fn booted(bytes: Vec<u8>) -> Instance fails { Error, Crash } { Program.load(bytes.clone())?.boot(Budget {})? }
+
+priv fn ran(bytes: Vec<u8>) -> Instance fails { Error, Crash, Trap } {
+    let program = Program.load(bytes.clone())?
+    let vm = program.boot(Budget {})?
+    let quiet = Unwatched {}
+    vm.complete(program, 0, [], mut quiet)?
+    vm
+}
+
+test "active segments apply in order and later ones win" {
+    let vm = booted(module_of([
+        5, 3, 1, 0, 1, 12, 1, 2,
+        11, 16, 2, 0, 65, 5, 11, 3, 1, 2, 3, 2, 0, 65, 6, 11, 1, 99,
+    ]))?
+    assert vm.memory.len() == PAGE && vm.memory.view_of()[4..8] == [0, 1, 99, 3]
+}
+
+test "a segment outside the memory stops the instance" {
+    let bytes = module_of([5, 3, 1, 0, 0, 11, 7, 1, 0, 65, 0, 11, 1, 1])
+    let why = try { let _ = booted(bytes)?; "" } catch {
+        Crash { trap, .. } => "${trap.at} ${trap.fault.text(Program.load(bytes)?)}",
+        problem => problem.text(),
+    }
+    assert why == "17 segment out of bounds"
+}
+
+test "memory grows up to its maximum" {
+    assert outcome(with_memory(1, 2, [65, 1, 64, 0]), [], 20) == "1"
+    assert outcome(with_memory(1, 2, [65, 1, 64, 0, 26, 63, 0]), [], 20) == "2"
+    assert outcome(with_memory(1, 1, [65, 1, 64, 0]), [], 20) == "-1"
+    assert outcome(with_memory(0, 0, [65, 0, 64, 0]), [], 20) == "0"
+    assert ran(with_memory(1, 2, [65, 1, 64, 0]))?.memory.len() == 2 * PAGE
+}
+
+test "a memory beyond the page limit is refused before it is allocated" {
+    let program = Program.load(module_of([5, 4, 1, 0, 129, 8]))?
+    assert try { let _ = program.boot(Budget {})?; false } catch { crash => crash.trap.fault is .MemoryLimit }
+}
+
+test "stores are little endian and need no alignment" {
+    let vm = ran(with_memory(1, 1, [65, 1, 65, 196, 230, 136, 137, 1, 54, 2, 2, 65, 3, 40, 0, 0]))?
+    assert vm.results() == [0x1122_3344]
+    assert vm.memory.view_of()[2..8] == [0, 0x44, 0x33, 0x22, 0x11, 0]
+}
+
+test "narrow stores cut and narrow loads extend" {
+    assert outcome(with_memory(1, 1, [65, 0, 66, 127, 60, 0, 8, 65, 8, 44, 0, 0]), [], 20) == "-1"
+    assert outcome(with_memory(1, 1, [65, 0, 65, 127, 59, 1, 1, 65, 0, 47, 1, 1]), [], 20) == "65535"
+    assert outcome(with_memory(1, 1, [65, 0, 66, 127, 62, 2, 0, 65, 0, 52, 2, 0, 66, 127, 81]), [], 20) == "1"
+    assert outcome(with_memory(1, 1, [65, 0, 66, 127, 55, 3, 0, 65, 0, 41, 3, 0, 167]), [], 20) == "-1"
+}
+
+test "addresses never wrap and a store across the end writes nothing" {
+    assert outcome(with_memory(1, 1, [65, 127, 40, 0, 1]), [], 10).contains("memory access")
+    let program = Program.load(with_memory(1, 1, [65, 255, 255, 3, 65, 127, 59, 1, 0, 65, 0]))?
+    let vm = program.boot(Budget {})?
+    let quiet = Unwatched {}
+    assert try { vm.complete(program, 0, [], mut quiet)?; false } catch { trap => trap.fault is .MemoryBounds }
+    assert vm.memory[65_535] == 0
+}
+
+test "fill takes the low byte and copy survives an overlap" {
+    let vm = ran(with_memory(1, 1, [
+        65, 0, 65, 191, 2, 65, 4, 252, 11, 0, 65, 1, 65, 17, 58, 0, 0,
+        65, 1, 65, 0, 65, 4, 252, 10, 0, 0, 65, 0, 40, 0, 0,
+    ]))?
+    assert vm.results() == [0x3f11_3f3f] && vm.memory.view_of()[4..6] == [63, 0]
+}
+
+test "bulk operations check their range and the work limit before writing" {
+    let past_end = with_memory(1, 1, [65, 1, 65, 0, 65, 128, 128, 4, 252, 11, 0, 65, 0])
+    assert outcome(past_end, [], 20).contains("memory access")
+    let empty_at_end = with_memory(1, 1, [65, 128, 128, 4, 65, 0, 65, 0, 252, 11, 0, 65, 0])
+    assert outcome(empty_at_end, [], 20) == "0"
+    let program = Program.load(with_memory(1, 1, [65, 1, 65, 0, 65, 4, 252, 11, 0, 65, 0]))?
+    let quiet = Unwatched {}
+    let limited = try { let _ = program.run("a", [], Budget { work: 3 }, mut quiet)?; false } catch {
+        BadValue { .. } => false,
+        crash => crash.trap.fault is .OutOfWork,
+    }
+    assert limited
+}
+
+priv fn with_segment(ops: [u8]) -> Vec<u8> {
+    let whole = with_memory(1, 1, ops)
+    let bytes = whole.slice(0, 32)
+    bytes.push_bytes([12, 1, 1])
+    bytes.push_bytes(whole.view_of()[32..])
+    bytes.push_bytes([11, 7, 1, 1, 4, 52, 18, 120, 86])
+    bytes
+}
+
+test "a passive segment initializes memory until it is dropped" {
+    assert outcome(with_segment([
+        65, 6, 65, 2, 65, 2, 252, 8, 0, 0, 252, 9, 0, 252, 9, 0, 65, 6, 65, 0, 65, 0, 252, 8, 0, 0, 65, 6, 47, 1, 0,
+    ]), [], 30) == "22136"
+    assert outcome(with_segment([252, 9, 0, 65, 0, 65, 0, 65, 1, 252, 8, 0, 0, 65, 0]), [], 20).contains("segment out")
+    assert outcome(with_segment([65, 0, 65, 5, 65, 0, 252, 8, 0, 0, 65, 0]), [], 20).contains("segment out")
+    assert refusal(with_segment([0, 252, 8, 1, 0])).contains("data segment 1 does not exist")
+}
+
+test "an active segment is spent once the instance runs" {
+    let bytes = with_segment([65, 0, 65, 0, 65, 1, 252, 8, 0, 0, 65, 0])
+    bytes.truncate(bytes.len() - 9)
+    bytes.push_bytes([11, 10, 1, 0, 65, 0, 11, 4, 52, 18, 120, 86])
+    assert outcome(bytes, [], 20).contains("segment out")
+}

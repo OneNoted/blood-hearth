@@ -1,0 +1,189 @@
+namespace wasm
+
+pub const MAX_DEPTH: u64 = 16_384
+pub const MAX_STACK: u64 = 1_048_576
+pub const MAX_ENTRIES: u64 = 1_048_576
+
+@derive(Copy)
+pub struct Budget {
+    pub steps: u64 = 100_000_000
+    pub work: u64 = 1_073_741_824
+    pub pages: u32 = 1_024
+}
+
+@derive(Copy)
+pub struct Frame {
+    pub function: u32
+    pub pc: u64
+    pub base: u64
+}
+
+@derive(Copy)
+pub enum Pause {
+    Finished
+    Host { function: u32, at: u64 }
+}
+
+pub struct Instance {
+    pub memory: Vec<u8>
+    pub globals: Vec<u64>
+    pub tables: Vec<Vec<u64>>
+    pub frames: Vec<Frame>
+    pub steps: u64
+    pub budget: Budget
+    priv stack: Vec<u64>
+    priv height: u64
+    priv pages: u32
+    priv spent_data: Vec<bool>
+    priv spent_elements: Vec<bool>
+}
+
+pub fn Instance.new(p: Program, budget: Budget) -> Instance fails { Trap } {
+    let m = p.module
+    let vm = Instance {
+        memory: [], globals: [], tables: [], frames: [], steps: 0, budget, stack: [], height: 0, pages: 0,
+        spent_data: Vec.filled(m.data.len(), false), spent_elements: Vec.filled(m.elements.len(), false),
+    }
+    for i in 0..m.globals.len() {
+        let .Some(init) = m.globals[i].init else { fail Trap { at: 0, fault: .NoGlobal(i.to_u32()) } }
+        vm.globals.push(vm.initial(init))
+    }
+    if !m.memories.is_empty() {
+        let limits = m.memories[0].limits
+        vm.pages = std.num.min(limits.max ?? budget.pages, budget.pages)
+        if limits.min > vm.pages { fail Trap { at: 0, fault: .MemoryLimit } }
+        vm.memory = Vec.zeroed_u8(limits.min.to_u64() * PAGE)
+    }
+    let entries: u64 = 0
+    for table in m.tables {
+        entries += table.limits.min.to_u64()
+        if entries > MAX_ENTRIES { fail Trap { at: 0, fault: .TableLimit } }
+        vm.tables.push(Vec.filled(table.limits.min.to_u64(), NULL))
+    }
+    for i in 0..m.elements.len() {
+        let element = m.elements[i]
+        if element.placement is .Active { index, offset } {
+            try { vm.fill_table(element, index, vm.initial(offset), 0, element.items.len())? } catch {
+                fault => fail Trap { at: element.at, fault },
+            }
+        }
+        vm.spent_elements[i] = !(element.placement is .Passive)
+    }
+    for i in 0..m.data.len() {
+        let data = m.data[i]
+        if data.placement is .Active { offset, .. } {
+            let to = vm.initial(offset)
+            if to + data.bytes.len() > vm.memory.len() { fail Trap { at: data.at, fault: .SegmentBounds } }
+            vm.memory.copy_from_slice(to, m.bytes, data.bytes.start, data.bytes.len())
+        }
+        vm.spent_data[i] = !(data.placement is .Passive)
+    }
+    vm
+}
+
+priv fn Instance.initial(vm: Instance, init: Init) -> u64 {
+    match init {
+        .Bits(bits) => bits,
+        .Global(global) => vm.globals[global],
+        .Func(function) => function.to_u64(),
+        .Null => NULL,
+    }
+}
+
+pub fn Instance.fill_table(mut vm: Instance, e: Element, table: u32, to: u64, from: u64, count: u64) fails { Fault } {
+    if from + count > e.items.len() { fail .SegmentBounds }
+    if to + count > vm.tables[table].len() { fail .TableBounds }
+    for i in 0..count { vm.tables[table][to + i] = vm.initial(e.items[from + i]) }
+}
+
+pub fn Instance.results(vm: Instance) -> [u64] { vm.stack[0..vm.height] }
+
+pub fn Instance.arguments(vm: Instance, count: u64) -> [u64] { vm.stack[vm.height - count..vm.height] }
+
+pub fn Instance.unwind(mut vm: Instance) {
+    vm.frames.clear()
+    vm.height = 0
+}
+
+pub fn Instance.call<W: Watch>(mut vm: Instance, p: Program, function: u32, args: [u64], mut watch: W) -> Pause fails { Trap } {
+    vm.unwind()
+    vm.reserve(args.len())
+    for arg in args { vm.push(arg) }
+    if vm.enter(p, function, 0, mut watch)? { return .Host { function, at: 0 } }
+    vm.resume(p, mut watch)?
+}
+
+pub fn Instance.reply<W: Watch>(mut vm: Instance, p: Program, function: u32, results: [u64], mut watch: W) -> Pause fails { Trap } {
+    vm.height -= p.module.signature(function).params.len()
+    vm.reserve(vm.height + results.len())
+    for result in results { vm.push(result) }
+    watch.on_return(vm.steps)
+    vm.resume(p, mut watch)?
+}
+
+priv fn Instance.push(mut vm: Instance, bits: u64) {
+    vm.stack[vm.height] = bits
+    vm.height += 1
+}
+
+priv fn Instance.reserve(mut vm: Instance, size: u64) {
+    if size > vm.stack.len() { vm.stack.append_move(Vec.filled(size - vm.stack.len(), 0)) }
+}
+
+pub fn Instance.charge(mut vm: Instance, work: u64) fails { Fault } {
+    if work > vm.budget.work { fail .OutOfWork }
+    vm.budget.work -= work
+}
+
+priv fn Instance.enter<W: Watch>(mut vm: Instance, p: Program, function: u32, at: u64, mut watch: W) -> bool fails { Trap } {
+    watch.on_call(function, at, vm.steps)
+    match p.routines[function] {
+        .Host(_) => true,
+        .Opaque(gap) => fail Trap { at: p.gaps[gap].at, fault: .Gap(gap) },
+        .Guest(index) => {
+            let code = p.codes[index]
+            let base = vm.height - code.params.to_u64()
+            let floor = base + code.locals.to_u64()
+            if vm.frames.len() == MAX_DEPTH { fail Trap { at, fault: .CallDepth } }
+            if base + code.peak.to_u64() > MAX_STACK { fail Trap { at, fault: .StackSize } }
+            try { vm.charge(floor - vm.height)? } catch { fault => fail Trap { at, fault } }
+            vm.reserve(std.num.max(base + code.peak.to_u64(), std.num.min(2 * vm.stack.len(), MAX_STACK)))
+            for i in vm.height..floor { vm.stack[i] = 0 }
+            vm.height = floor
+            vm.frames.push(Frame { function, pc: 0, base })
+            false
+        },
+    }
+}
+
+priv fn Instance.resume<W: Watch>(mut vm: Instance, p: Program, mut watch: W) -> Pause fails { Trap } {
+    while !vm.frames.is_empty() {
+        let frame = vm.frames[vm.frames.len() - 1]
+        let .Some(code) = p.code(frame.function) else { fail Trap { at: 0, fault: .Unreachable } }
+        match vm.execute(p, code, frame, mut watch)? {
+            .Call(function) => {
+                let at = code.body.offsets[vm.frames[vm.frames.len() - 1].pc - 1].to_u64()
+                if vm.enter(p, function, at, mut watch)? { return .Host { function, at } }
+            },
+            .Return => {
+                let results = code.results.to_u64()
+                vm.stack.copy_within(frame.base, vm.height - results, results)
+                vm.height = frame.base + results
+                vm.frames.truncate(vm.frames.len() - 1)
+                watch.on_return(vm.steps)
+            },
+        }
+    }
+    .Finished
+}
+
+pub fn Instance.trace(vm: Instance, p: Program) -> Vec<Trap.Site> {
+    let sites: Vec<Trap.Site> = []
+    for i in 0..vm.frames.len() {
+        let frame = vm.frames[vm.frames.len() - 1 - i]
+        if p.code(frame.function) is .Some(code) && frame.pc > 0 {
+            sites.push(Trap.Site { function: frame.function, at: code.body.offsets[frame.pc - 1].to_u64() })
+        }
+    }
+    sites
+}

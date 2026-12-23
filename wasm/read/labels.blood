@@ -1,0 +1,57 @@
+namespace wasm
+
+priv fn read_labels(src: [u8], sections: [Section], m: Module) -> Vec<str> {
+    let labels: Vec<str> = Vec.from_fn(m.functions.len()) { i => "#$i" }
+    for i in 0..m.exports.len() {
+        let export = m.exports[m.exports.len() - 1 - i]
+        if export.item is .Func(index) && export.name.len() > 0 { labels[index] = visible(export.name) }
+    }
+    for import in m.imports {
+        if import.item is .Func(index) { labels[index] = visible("${import.module}.${import.field}") }
+    }
+    for section in sections {
+        if section.kind is .Custom && section.name == "name" {
+            return try { read_names(Reader.over(src, section.body), labels)? } catch { Error.Invalid { .. } | Error.Unsupported { .. } => labels }
+        }
+    }
+    labels
+}
+
+priv fn read_names(section: Reader, fallback: Vec<str>) -> Vec<str> fails { Error } {
+    let r = section
+    let labels = fallback.clone()
+    let _ = r.name()?
+    let next: u8 = 0
+    while !r.is_empty() {
+        let at = r.at
+        let id = r.byte()?
+        if id < next { fail .Invalid { at, why: "name subsections out of order" } }
+        next = id + 1
+        let len = r.u32()?
+        let body = r.take(len.to_u64())?
+        if id != 1 { continue }
+        let names = Reader.over(r.src, body)
+        let free: u64 = 0
+        for _i in 0..names.count()? {
+            let index = names.index(labels.len(), "function")?
+            if index < free { fail .Invalid { at: names.at, why: "function names out of order" } }
+            free = index.to_u64() + 1
+            let name = names.name()?
+            if name.len() > 0 { labels[index] = visible(name) }
+        }
+        names.expect_end()?
+    }
+    labels
+}
+
+priv fn visible(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b >= 32 && b != 127 { out.push_byte(b) } else {
+            out.push_str("\\x")
+            out.push_hex(b.to_u64(), 2, .Lower)
+        }
+    }
+    out.into_str() ?? name.clone()
+}

@@ -1,0 +1,226 @@
+namespace wasm
+
+@derive(Copy, Eq)
+pub enum Width { W32, W64 }
+
+@inline(always)
+pub fn Width.bits(w: Width) -> u64 { if w is .W32 { 32 } else { 64 } }
+
+pub fn Width.int(w: Width) -> ValType { if w is .W32 { .I32 } else { .I64 } }
+
+pub fn Width.float(w: Width) -> ValType { if w is .W32 { .F32 } else { .F64 } }
+
+@derive(Copy)
+pub enum IntUnary { Clz, Ctz, Popcnt, Extend8, Extend16, Extend32 }
+
+@derive(Copy)
+pub enum IntBinary { Add, Sub, Mul, DivS, DivU, RemS, RemU, And, Or, Xor, Shl, ShrS, ShrU, Rotl, Rotr }
+
+@derive(Copy)
+pub enum IntCompare { Eq, Ne, LtS, LtU, GtS, GtU, LeS, LeU, GeS, GeU }
+
+@derive(Copy)
+pub enum FloatUnary { Abs, Neg, Ceil, Floor, Trunc, Nearest, Sqrt }
+
+@derive(Copy)
+pub enum FloatBinary { Add, Sub, Mul, Div, Min, Max, Copysign }
+
+@derive(Copy)
+pub enum FloatCompare { Eq, Ne, Lt, Gt, Le, Ge }
+
+@derive(Copy)
+pub enum Conversion {
+    Wrap
+    Extend { signed: bool }
+    Truncate { to: Width, from: Width, signed: bool, saturate: bool }
+    Convert { to: Width, from: Width, signed: bool }
+    Demote
+    Promote
+    ToFloat(Width)
+    ToInt(Width)
+}
+
+priv const INT_UNARY: [IntUnary; 3] = [.Clz, .Ctz, .Popcnt]
+
+priv const INT_BINARY: [IntBinary; 15] = [
+    .Add, .Sub, .Mul, .DivS, .DivU, .RemS, .RemU, .And, .Or, .Xor, .Shl, .ShrS, .ShrU, .Rotl, .Rotr,
+]
+
+priv const INT_COMPARE: [IntCompare; 10] = [.Eq, .Ne, .LtS, .LtU, .GtS, .GtU, .LeS, .LeU, .GeS, .GeU]
+
+priv const FLOAT_UNARY: [FloatUnary; 7] = [.Abs, .Neg, .Ceil, .Floor, .Trunc, .Nearest, .Sqrt]
+
+priv const FLOAT_BINARY: [FloatBinary; 7] = [.Add, .Sub, .Mul, .Div, .Min, .Max, .Copysign]
+
+priv const FLOAT_COMPARE: [FloatCompare; 6] = [.Eq, .Ne, .Lt, .Gt, .Le, .Ge]
+
+priv const CONVERSIONS: [Conversion; 25] = [
+    .Wrap,
+    .Truncate { to: .W32, from: .W32, signed: true, saturate: false },
+    .Truncate { to: .W32, from: .W32, signed: false, saturate: false },
+    .Truncate { to: .W32, from: .W64, signed: true, saturate: false },
+    .Truncate { to: .W32, from: .W64, signed: false, saturate: false },
+    .Extend { signed: true },
+    .Extend { signed: false },
+    .Truncate { to: .W64, from: .W32, signed: true, saturate: false },
+    .Truncate { to: .W64, from: .W32, signed: false, saturate: false },
+    .Truncate { to: .W64, from: .W64, signed: true, saturate: false },
+    .Truncate { to: .W64, from: .W64, signed: false, saturate: false },
+    .Convert { to: .W32, from: .W32, signed: true },
+    .Convert { to: .W32, from: .W32, signed: false },
+    .Convert { to: .W32, from: .W64, signed: true },
+    .Convert { to: .W32, from: .W64, signed: false },
+    .Demote,
+    .Convert { to: .W64, from: .W32, signed: true },
+    .Convert { to: .W64, from: .W32, signed: false },
+    .Convert { to: .W64, from: .W64, signed: true },
+    .Convert { to: .W64, from: .W64, signed: false },
+    .Promote,
+    .ToInt(.W32),
+    .ToInt(.W64),
+    .ToFloat(.W32),
+    .ToFloat(.W64),
+]
+
+priv const EXTENSIONS: [(Width, IntUnary); 5] = [
+    (.W32, .Extend8), (.W32, .Extend16), (.W64, .Extend8), (.W64, .Extend16), (.W64, .Extend32),
+]
+
+priv fn numeric(code: u8) -> Option<Instr> {
+    match code {
+        0x45 => .Some(.IntTest(.W32)),
+        c if c >= 0x46 && c <= 0x4f => .Some(.IntCompare(.W32, INT_COMPARE[c - 0x46])),
+        0x50 => .Some(.IntTest(.W64)),
+        c if c >= 0x51 && c <= 0x5a => .Some(.IntCompare(.W64, INT_COMPARE[c - 0x51])),
+        c if c >= 0x5b && c <= 0x60 => .Some(.FloatCompare(.W32, FLOAT_COMPARE[c - 0x5b])),
+        c if c >= 0x61 && c <= 0x66 => .Some(.FloatCompare(.W64, FLOAT_COMPARE[c - 0x61])),
+        c if c >= 0x67 && c <= 0x69 => .Some(.IntUnary(.W32, INT_UNARY[c - 0x67])),
+        c if c >= 0x6a && c <= 0x78 => .Some(.IntBinary(.W32, INT_BINARY[c - 0x6a])),
+        c if c >= 0x79 && c <= 0x7b => .Some(.IntUnary(.W64, INT_UNARY[c - 0x79])),
+        c if c >= 0x7c && c <= 0x8a => .Some(.IntBinary(.W64, INT_BINARY[c - 0x7c])),
+        c if c >= 0x8b && c <= 0x91 => .Some(.FloatUnary(.W32, FLOAT_UNARY[c - 0x8b])),
+        c if c >= 0x92 && c <= 0x98 => .Some(.FloatBinary(.W32, FLOAT_BINARY[c - 0x92])),
+        c if c >= 0x99 && c <= 0x9f => .Some(.FloatUnary(.W64, FLOAT_UNARY[c - 0x99])),
+        c if c >= 0xa0 && c <= 0xa6 => .Some(.FloatBinary(.W64, FLOAT_BINARY[c - 0xa0])),
+        c if c >= 0xa7 && c <= 0xbf => .Some(.Convert(CONVERSIONS[c - 0xa7])),
+        c if c >= 0xc0 && c <= 0xc4 => .Some(.IntUnary(EXTENSIONS[c - 0xc0].0, EXTENSIONS[c - 0xc0].1)),
+        _ => .None,
+    }
+}
+
+priv fn saturating(code: u32) -> Conversion {
+    let (to, rest) = if code < 4 { (Width.W32, code) } else { (Width.W64, code - 4) }
+    .Truncate { to, from: if rest < 2 { .W32 } else { .W64 }, signed: rest % 2 == 0, saturate: true }
+}
+
+pub fn IntUnary.name(op: IntUnary) -> str {
+    match op {
+        .Clz => "clz",
+        .Ctz => "ctz",
+        .Popcnt => "popcnt",
+        .Extend8 => "extend8_s",
+        .Extend16 => "extend16_s",
+        .Extend32 => "extend32_s",
+    }
+}
+
+pub fn IntBinary.name(op: IntBinary) -> str {
+    match op {
+        .Add => "add",
+        .Sub => "sub",
+        .Mul => "mul",
+        .DivS => "div_s",
+        .DivU => "div_u",
+        .RemS => "rem_s",
+        .RemU => "rem_u",
+        .And => "and",
+        .Or => "or",
+        .Xor => "xor",
+        .Shl => "shl",
+        .ShrS => "shr_s",
+        .ShrU => "shr_u",
+        .Rotl => "rotl",
+        .Rotr => "rotr",
+    }
+}
+
+pub fn IntCompare.name(op: IntCompare) -> str {
+    match op {
+        .Eq => "eq",
+        .Ne => "ne",
+        .LtS => "lt_s",
+        .LtU => "lt_u",
+        .GtS => "gt_s",
+        .GtU => "gt_u",
+        .LeS => "le_s",
+        .LeU => "le_u",
+        .GeS => "ge_s",
+        .GeU => "ge_u",
+    }
+}
+
+pub fn FloatUnary.name(op: FloatUnary) -> str {
+    match op {
+        .Abs => "abs",
+        .Neg => "neg",
+        .Ceil => "ceil",
+        .Floor => "floor",
+        .Trunc => "trunc",
+        .Nearest => "nearest",
+        .Sqrt => "sqrt",
+    }
+}
+
+pub fn FloatBinary.name(op: FloatBinary) -> str {
+    match op {
+        .Add => "add",
+        .Sub => "sub",
+        .Mul => "mul",
+        .Div => "div",
+        .Min => "min",
+        .Max => "max",
+        .Copysign => "copysign",
+    }
+}
+
+pub fn FloatCompare.name(op: FloatCompare) -> str {
+    match op {
+        .Eq => "eq",
+        .Ne => "ne",
+        .Lt => "lt",
+        .Gt => "gt",
+        .Le => "le",
+        .Ge => "ge",
+    }
+}
+
+priv fn sign(signed: bool) -> str { if signed { "s" } else { "u" } }
+
+pub fn Conversion.name(c: Conversion) -> str {
+    match c {
+        .Wrap => "i32.wrap_i64",
+        .Extend { signed } => "i64.extend_i32_${sign(signed)}",
+        .Truncate { to, from, signed, saturate } => {
+            let how = if saturate { "trunc_sat" } else { "trunc" }
+            "${to.int().name()}.${how}_${from.float().name()}_${sign(signed)}"
+        },
+        .Convert { to, from, signed } => "${to.float().name()}.convert_${from.int().name()}_${sign(signed)}",
+        .Demote => "f32.demote_f64",
+        .Promote => "f64.promote_f32",
+        .ToFloat(w) => "${w.float().name()}.reinterpret_${w.int().name()}",
+        .ToInt(w) => "${w.int().name()}.reinterpret_${w.float().name()}",
+    }
+}
+
+pub fn Conversion.types(c: Conversion) -> (ValType, ValType) {
+    match c {
+        .Wrap => (.I64, .I32),
+        .Extend { .. } => (.I32, .I64),
+        .Truncate { to, from, .. } => (from.float(), to.int()),
+        .Convert { to, from, .. } => (from.int(), to.float()),
+        .Demote => (.F64, .F32),
+        .Promote => (.F32, .F64),
+        .ToFloat(w) => (w.int(), w.float()),
+        .ToInt(w) => (w.float(), w.int()),
+    }
+}

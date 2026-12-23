@@ -1,0 +1,132 @@
+namespace wasm
+
+@derive(Copy)
+priv struct Tape {
+    events: view Transcript
+    next: u64 = 0
+    imports: u64 = 0
+}
+
+pub fn Program.replay<W: Watch>(p: Program, t: Transcript, budget: Budget, mut watch: W) -> Run fails { Mismatch, Crash } {
+    let vm = try { Instance.new(p, budget)? } catch { trap => fail Crash { trap, trace: [], steps: 0 } }
+    let tape = Tape { events: t }
+    let spans: Vec<Interval> = []
+    let calls: u64 = 0
+    if p.module.start is .Some(start) {
+        tape.drive(p, mut vm, start, [], mut watch)?
+        spans.push(Interval { row: 0, index: start, start: 0, stop: vm.steps, imports: tape.imports })
+    }
+    while tape.next < t.events.len() {
+        let row = tape.next + 1
+        let .Call { export, args } = t.events[tape.next] else { fail Mismatch { row, at: 0, why: "expected a call" } }
+        tape.next += 1
+        let (function, values) = try {
+            let function = p.find(export)?
+            (function, p.arguments(function, args)?)
+        } catch { BadValue { why } => fail Mismatch { row, at: 0, why } }
+        let start = vm.steps
+        let imports = tape.imports
+        tape.drive(p, mut vm, function, values, mut watch)?
+        spans.push(Interval { row, index: function, start, stop: vm.steps, imports: tape.imports - imports })
+        tape.check_return(p, function, vm.results())?
+        calls += 1
+    }
+    if calls == 0 { fail Mismatch { row: 1, at: 0, why: "the transcript has no calls" } }
+    Run { totals: Totals { calls, imports: tape.imports, steps: vm.steps }, spans: move spans, results: [] }
+}
+
+priv fn Tape.drive<W: Watch>(
+    mut t: Tape, p: Program, mut vm: Instance, function: u32, args: [u64], mut watch: W,
+) fails { Mismatch, Crash } {
+    let pause = try { vm.call(p, function, args, mut watch)? } catch { trap => fail vm.crash(p, trap) }
+    while pause is .Host { function: host, at } {
+        let results = t.answer(p, mut vm, host, at)?
+        pause = try { vm.reply(p, host, results, mut watch)? } catch { trap => fail vm.crash(p, trap) }
+    }
+}
+
+priv fn Tape.answer(mut t: Tape, p: Program, mut vm: Instance, host: u32, at: u64) -> Vec<u64> fails { Mismatch } {
+    let row = t.next + 1
+    let label = p.module.labels[host]
+    let sig = p.module.signature(host)
+    if t.next == t.events.events.len() { fail Mismatch { row, at, why: "$label is called, but the transcript ends" } }
+    let .Import { module, field, args, results } = t.events.events[t.next] else {
+        fail Mismatch { row, at, why: "$label is called, but the transcript has no import here" }
+    }
+    if p.routines[host] is .Host(import) && (p.module.imports[import].module != module || p.module.imports[import].field != field) {
+        fail Mismatch { row, at, why: "$label is called, but the transcript has $module.$field" }
+    }
+    compare(args, sig.params, vm.arguments(sig.params.len()), "argument", row, at)?
+    let reply = bits_of(results, sig.results, "results", row, at)?
+    t.next += 1
+    t.imports += 1
+    t.transfer(mut vm, at)?
+    reply
+}
+
+priv fn Tape.transfer(mut t: Tape, mut vm: Instance, at: u64) fails { Mismatch } {
+    let first = t.next
+    let wrote = false
+    let end = first
+    let size: u64 = 0
+    while end < t.events.events.len() {
+        let row = end + 1
+        match t.events.events[end] {
+            .ExpectBytes(patch) => {
+                if wrote { fail Mismatch { row, at, why: "check memory before writing it" } }
+                reachable(vm, patch, row, at, mut size)?
+                for i in 0..patch.bytes.len() {
+                    if vm.memory[patch.address + i] != patch.bytes[i] {
+                        fail Mismatch { row, at, why: "memory differs at address ${patch.address + i}" }
+                    }
+                }
+            },
+            .WriteBytes(patch) => {
+                wrote = true
+                reachable(vm, patch, row, at, mut size)?
+            },
+            _ => break,
+        }
+        end += 1
+    }
+    for i in first..end {
+        if t.events.events[i] is .WriteBytes(patch) {
+            vm.memory.copy_from_slice(patch.address, patch.bytes, 0, patch.bytes.len())
+        }
+    }
+    t.next = end
+}
+
+priv fn reachable(vm: Instance, patch: Patch, row: u64, at: u64, mut size: u64) fails { Mismatch } {
+    size += patch.bytes.len()
+    if size > MAX_TRANSFER { fail Mismatch { row, at, why: "one import moves at most $MAX_TRANSFER bytes" } }
+    if patch.address + patch.bytes.len() > vm.memory.len() {
+        fail Mismatch { row, at, why: "the bytes end outside the memory" }
+    }
+}
+
+priv fn Tape.check_return(mut t: Tape, p: Program, function: u32, found: [u64]) fails { Mismatch } {
+    let row = t.next + 1
+    if t.next == t.events.events.len() { fail Mismatch { row, at: 0, why: "expected a return, but the transcript ends" } }
+    let .Return { results } = t.events.events[t.next] else { fail Mismatch { row, at: 0, why: "expected a return" } }
+    compare(results, p.module.signature(function).results, found, "result", row, 0)?
+    t.next += 1
+}
+
+priv fn bits_of(words: [str], types: [ValType], what: str, row: u64, at: u64) -> Vec<u64> fails { Mismatch } {
+    if words.len() != types.len() { fail Mismatch { row, at, why: "expected ${types.len()} $what, got ${words.len()}" } }
+    let bits: Vec<u64> = []
+    for i in 0..types.len() {
+        bits.push(try { Value.parse(words[i], types[i])?.bits } catch { BadValue { why } => fail Mismatch { row, at, why } })
+    }
+    bits
+}
+
+priv fn compare(words: [str], types: [ValType], found: [u64], what: str, row: u64, at: u64) fails { Mismatch } {
+    let expected = bits_of(words, types, "${what}s", row, at)?
+    for i in 0..types.len() {
+        let want = Value { type_: types[i], bits: expected[i] }
+        let got = Value { type_: types[i], bits: found[i] }
+        if !want.same(got) { fail Mismatch { row, at, why: "$what $i is ${got.text()}, the transcript has ${want.text()}" } }
+    }
+}

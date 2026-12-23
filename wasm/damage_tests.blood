@@ -1,0 +1,54 @@
+namespace wasm
+
+priv fn endures(bytes: Vec<u8>) -> bool {
+    let program = try { Program.load(bytes.clone())? } catch { problem => return problem.text().len() > 0 }
+    let recorder = Recorder.new(program)
+    for export in program.module.exports {
+        let .Func(function) = export.item else { continue }
+        let zeros = [if t.is_ref() { "null" } else { "0" } for t in program.module.signature(function).params]
+        let stopped = try {
+            let run = program.run(export.name, zeros, Budget { steps: 500, work: 100_000, pages: 2 }, mut recorder)?
+            run.totals.steps > 500
+        } catch {
+            BadValue { why } => why.is_empty(),
+            crash => crash.text(program).is_empty(),
+        }
+        if stopped { return false }
+    }
+    for i in 0..program.codes.len() {
+        for pc in 0..program.codes[i].body.instrs.len() { if program.codes[i].body.text(pc).is_empty() { return false } }
+    }
+    true
+}
+
+test "a damaged module is refused or runs, but never stops Hearth" {
+    let samples = [
+        answering_42(), doubled_call(), seeded_by_start(), sensor_with_memory(), dispatcher(), visitor(), counter(),
+        with_segment([65, 6, 65, 2, 65, 2, 252, 8, 0, 0, 65, 6, 47, 1, 0]), named([1, 5, 1, 0, 2, 195, 169]),
+        switchboard([65, 2, 65, 1, 65, 1, 252, 12, 0, 0, 252, 13, 0, 65, 12, 32, 0, 17, 1, 0]),
+        with_memory(1, 2, [2, 127, 65, 41, 65, 0, 14, 1, 0, 0, 11, 65, 0, 40, 2, 0, 106]),
+    ]
+    verify.property(seed: 317, trials: 4000) { mut t =>
+        let bytes = samples[t.pick(samples.len())].clone()
+        for _i in 0..=t.pick(3) {
+            let at = 8 + t.pick(bytes.len() - 8)
+            match t.pick(4) {
+                0 => bytes.truncate(at),
+                1 => { bytes[at] = bytes[at] ^ (1u8 << t.pick(8).to_u8()) },
+                _ => { bytes[at] = t.draw<u8>() },
+            }
+            if bytes.len() < 9 { break }
+        }
+        endures(bytes)
+    }
+}
+
+test "a body of random bytes is refused or runs, but never stops Hearth" {
+    verify.property(seed: 804, trials: 4000) { mut t =>
+        let ops: Vec<u8> = []
+        for _i in 0..=t.pick(24) { ops.push(if t.pick(3) == 0 { t.draw<u8>() } else { COMMON[t.pick(COMMON.len())] }) }
+        endures(with_memory(1, 1, ops))
+    }
+}
+
+priv const COMMON: [u8; 24] = [0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 26, 27, 33, 40, 54, 64, 65, 65, 65, 106, 110, 127, 252]

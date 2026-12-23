@@ -1,0 +1,93 @@
+namespace wasm
+
+@derive(std.Json)
+priv struct Operands {
+    name: str
+    bits: Vec<str>
+}
+
+@derive(std.Json)
+priv struct Operator {
+    name: str
+    code: Vec<u8>
+    params: Vec<str>
+    result: str
+    answers: str
+}
+
+@derive(std.Json)
+priv struct Golden {
+    operands: Vec<Operands>
+    operators: Vec<Operator>
+}
+
+priv fn type_called(name: str) -> ValType {
+    match name {
+        "i32" => .I32,
+        "i64" => .I64,
+        "f32" => .F32,
+        _ => .F64,
+    }
+}
+
+priv fn type_byte(name: str) -> u8 {
+    match name {
+        "i32" => 0x7f,
+        "i64" => 0x7e,
+        "f32" => 0x7d,
+        _ => 0x7c,
+    }
+}
+
+priv fn applying(op: Operator) -> Vec<u8> {
+    let arity = op.params.len().to_u8()
+    let types: Vec<u8> = [1, 0x60, arity]
+    for p in op.params { types.push(type_byte(p)) }
+    types.push_bytes([1, type_byte(op.result)])
+    let code: Vec<u8> = [0]
+    for i in 0..arity { code.push_bytes([0x20, i]) }
+    code.push_bytes(op.code)
+    code.push(0x0b)
+    let payload: Vec<u8> = [1, types.len().to_u8()]
+    payload.push_bytes(types)
+    payload.push_bytes([3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0, 10, (code.len() + 2).to_u8(), 1, code.len().to_u8()])
+    payload.push_bytes(code)
+    module_of(payload)
+}
+
+priv fn observed(vm: Instance, outcome: Result<(), Trap>, type_: ValType) -> str {
+    if outcome is .Err(trap) { return if trap.fault is .DivideByZero { "zero" } else { "range" } }
+    let value = Value { type_, bits: vm.results()[0] }
+    if value.is_nan() { return "nan" }
+    let digits: Vec<u8> = []
+    digits.push_hex(value.bits, 1, .Lower)
+    digits.into_str() ?? ""
+}
+
+test "every numeric instruction answers like V8" {
+    let text = provide { std.sys.Host } { std.sys.Fs.read_text("tests/golden/numeric.json")? }
+    let golden = std.json.decode<Golden>(text)?
+    let quiet = Unwatched {}
+    let checked: u64 = 0
+    for op in golden.operators {
+        let program = Program.load(applying(op))?
+        assert program.codes[0].body.text(op.params.len()) == op.name
+        let vm = program.boot(Budget {})?
+        let expected = op.answers.split(" ")
+        let next: u64 = 0
+        let .Some(operands) = golden.operands.find { o => o.name == op.params[0] } else { fail std.NotFound {} }
+        for x in operands.bits {
+            for y in operands.bits {
+                let args = [std.num.parse_u64_radix(x, 16)?, std.num.parse_u64_radix(y, 16)?]
+                let outcome = try vm.complete(program, 0, args[..op.params.len()], mut quiet)
+                let found = observed(vm, outcome, type_called(op.result))
+                if found != expected[next] { assert "${op.name} $x $y = $found" == expected[next] }
+                next += 1
+                if op.params.len() == 1 { break }
+            }
+        }
+        assert next == expected.len()
+        checked += next
+    }
+    assert golden.operators.len() == 136 && checked == 9754
+}

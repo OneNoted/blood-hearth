@@ -1,0 +1,125 @@
+namespace wasm
+
+@derive(Copy, Eq)
+pub struct Span {
+    pub start: u64
+    pub end: u64
+}
+
+pub fn Span.len(s: Span) -> u64 { s.end - s.start }
+
+@derive(Copy)
+pub struct Reader {
+    pub src: [u8]
+    pub at: u64
+    pub end: u64
+}
+
+pub fn Reader.new(src: [u8]) -> Reader { Reader { src, at: 0, end: src.len() } }
+
+pub fn Reader.over(src: [u8], span: Span) -> Reader { Reader { src, at: span.start, end: span.end } }
+
+pub fn Reader.is_empty(r: Reader) -> bool { r.at == r.end }
+
+pub fn Reader.byte(mut r: Reader) -> u8 fails { Error } {
+    if r.at >= r.end { fail .Invalid { at: r.at, why: "unexpected end of input" } }
+    let b = r.src[r.at]
+    r.at += 1
+    b
+}
+
+pub fn Reader.take(mut r: Reader, len: u64) -> Span fails { Error } {
+    if len > r.end - r.at { fail .Invalid { at: r.at, why: "length runs past the end" } }
+    let start = r.at
+    r.at += len
+    Span { start, end: r.at }
+}
+
+pub fn Reader.u32(mut r: Reader) -> u32 fails { Error } {
+    let value: u32 = 0
+    for shift in [0u32, 7, 14, 21, 28] {
+        let b = r.byte()?.to_u32()
+        if shift == 28 && b > 15 { fail .Invalid { at: r.at - 1, why: "integer exceeds 32 bits" } }
+        value |= (b & 127) << shift
+        if b < 128 { return value }
+    }
+    value
+}
+
+pub fn Reader.signed(mut r: Reader, bits: u64) -> u64 fails { Error } {
+    let value: u64 = 0
+    let shift: u64 = 0
+    loop {
+        let b = r.byte()?.to_u64()
+        let left = bits - shift
+        if left <= 7 {
+            let sign = 1 << (left - 1)
+            if b >= 128 || (b >= sign && b < 128 - sign) {
+                fail .Invalid { at: r.at - 1, why: "integer exceeds $bits bits" }
+            }
+            return value | ((b & low_bits(left)) << shift)
+        }
+        value |= (b & 127) << shift
+        shift += 7
+        if b >= 128 { continue }
+        if b < 64 { return value }
+        return value | (low_bits(bits) - low_bits(shift))
+    }
+}
+
+pub fn Reader.count(mut r: Reader) -> u32 fails { Error } {
+    let at = r.at
+    let n = r.u32()?
+    if n > r.end - r.at { fail .Invalid { at, why: "$n entries cannot fit in the section" } }
+    n
+}
+
+pub fn Reader.name(mut r: Reader) -> str fails { Error } {
+    let at = r.at
+    let len = r.u32()?
+    let text = r.take(len.to_u64())?
+    std.text.from_utf8_slice(r.src[text.start..text.end]) ?? fail .Invalid { at, why: "name is not UTF-8" }
+}
+
+pub fn Reader.expect_end(r: Reader) fails { Error } {
+    if !r.is_empty() { fail .Invalid { at: r.at, why: "trailing bytes" } }
+}
+
+pub fn Reader.val_type(mut r: Reader) -> ValType fails { Error } {
+    let code = r.byte()?
+    type_of(code) ?? fail .Unsupported { at: r.at - 1, why: "value type ${hex(code)}" }
+}
+
+pub fn Reader.limits(mut r: Reader) -> Limits fails { Error } {
+    let at = r.at
+    let flags = r.byte()?
+    if flags > 1 { fail .Unsupported { at, why: "shared or 64-bit limits" } }
+    let min = r.u32()?
+    if flags == 0 { return Limits { min } }
+    let max = r.u32()?
+    if max < min { fail .Invalid { at, why: "maximum is smaller than minimum" } }
+    Limits { min, max: .Some(max) }
+}
+
+priv fn type_of(code: u8) -> Option<ValType> {
+    match code {
+        0x7f => .Some(.I32),
+        0x7e => .Some(.I64),
+        0x7d => .Some(.F32),
+        0x7c => .Some(.F64),
+        0x7b => .Some(.V128),
+        0x70 => .Some(.FuncRef),
+        0x6f => .Some(.ExternRef),
+        _ => .None,
+    }
+}
+
+@inline(always)
+priv fn low_bits(n: u64) -> u64 { if n >= 64 { std.u64.MAX } else { (1 << n) - 1 } }
+
+priv fn hex(code: u8) -> str {
+    let out = std.bytes.Bytes.from_vec([])
+    out.push_str("0x")
+    out.push_hex(code.to_u64(), 2, .Lower)
+    out.to_str() ?? "0x"
+}

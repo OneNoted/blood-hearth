@@ -1,0 +1,101 @@
+namespace wasm
+
+@derive(Copy, Eq, std.Json)
+pub struct Totals {
+    pub calls: u64
+    pub imports: u64
+    pub steps: u64
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Interval {
+    pub row: u64
+    pub index: u32
+    pub start: u64
+    pub stop: u64
+    pub imports: u64
+}
+
+pub struct Run {
+    pub totals: Totals
+    pub spans: Vec<Interval>
+    pub results: Vec<Value>
+}
+
+pub struct Crash {
+    pub trap: Trap
+    pub trace: Vec<Trap.Site>
+    pub steps: u64
+}
+
+pub fn Crash.text(c: Crash, p: Program) -> str {
+    let out = c.trap.fault.text(p)
+    if c.steps > 0 { out.push(" after ${c.steps} steps") }
+    if c.trace.is_empty() && c.trap.at > 0 { out.push(", byte ${c.trap.at}") }
+    let shown = std.num.min(16, c.trace.len())
+    for site in c.trace.view_of()[..shown] {
+        out.push("\n  in ${p.module.labels[site.function]} @${site.at}  ${p.instruction(site)}")
+    }
+    if c.trace.len() > shown { out.push("\n  and ${c.trace.len() - shown} more calls") }
+    out
+}
+
+priv fn Program.instruction(p: Program, site: Trap.Site) -> str {
+    let .Some(code) = p.code(site.function) else { return "" }
+    code.body.text(std.slice.partition_point(code.body.offsets) { at => at < site.at })
+}
+
+pub fn Instance.crash(vm: Instance, p: Program, trap: Trap) -> Crash {
+    Crash { trap, trace: vm.trace(p), steps: vm.steps }
+}
+
+pub fn Program.arguments(p: Program, function: u32, words: [str]) -> Vec<u64> fails { BadValue } {
+    let params = p.module.signature(function).params.view_of()
+    if words.len() != params.len() {
+        fail BadValue { why: "expected ${params.len()} arguments ${type_list(params)}, got ${words.len()}" }
+    }
+    let args: Vec<u64> = []
+    for i in 0..params.len() { args.push(Value.parse(words[i], params[i])?.bits) }
+    args
+}
+
+pub fn Program.find(p: Program, name: str) -> u32 fails { BadValue } {
+    p.module.exported(name) ?? fail BadValue { why: "no function is exported as \"$name\"" }
+}
+
+pub fn Program.values(p: Program, function: u32, bits: [u64]) -> Vec<Value> {
+    let results = p.module.signature(function).results.view_of()
+    [Value { type_: results[i], bits: bits[i] } for i in 0..results.len()]
+}
+
+pub fn text_of(values: [Value]) -> str {
+    if values.len() == 0 { return "()" }
+    let words = [v.text() for v in values]
+    std.text.join(words, " ")
+}
+
+pub fn Instance.complete<W: Watch>(mut vm: Instance, p: Program, function: u32, args: [u64], mut watch: W) fails { Trap } {
+    if vm.call(p, function, args, mut watch)? is .Host { function: host, at } {
+        fail Trap { at, fault: .NoHost(host) }
+    }
+}
+
+pub fn Program.run<W: Watch>(p: Program, name: str, words: [str], budget: Budget, mut watch: W) -> Run fails { BadValue, Crash } {
+    let function = p.find(name)?
+    let args = p.arguments(function, words)?
+    let vm = try { Instance.new(p, budget)? } catch { trap => fail Crash { trap, trace: [], steps: 0 } }
+    let spans: Vec<Interval> = []
+    try {
+        if p.module.start is .Some(start) {
+            vm.complete(p, start, [], mut watch)?
+            spans.push(Interval { row: 0, index: start, start: 0, stop: vm.steps, imports: 0 })
+        }
+        let start = vm.steps
+        vm.complete(p, function, args, mut watch)?
+        spans.push(Interval { row: 1, index: function, start, stop: vm.steps, imports: 0 })
+    } catch { trap => fail vm.crash(p, trap) }
+    Run {
+        totals: Totals { calls: 1, imports: 0, steps: vm.steps },
+        spans: move spans, results: p.values(function, vm.results()),
+    }
+}

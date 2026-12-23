@@ -1,0 +1,96 @@
+namespace wasm
+
+priv fn with_elements(payload: [u8]) -> Vec<u8> {
+    let bytes = module_of([1, 4, 1, 96, 0, 0, 3, 3, 2, 0, 0, 4, 7, 2, 112, 0, 3, 112, 0, 1, 9, payload.len().to_u8()])
+    bytes.push_bytes(payload)
+    bytes.push_bytes([10, 7, 2, 2, 0, 11, 2, 0, 11])
+    bytes
+}
+
+priv fn tables(payload: [u8]) -> Vec<Vec<u64>> fails { Error, Crash } {
+    Program.load(with_elements(payload))?.boot(Budget {})?.tables.clone()
+}
+
+test "active elements fill their table in order" {
+    let found = tables([3, 0, 65, 1, 11, 2, 0, 1, 0, 65, 2, 11, 1, 0, 2, 1, 65, 0, 11, 0, 1, 1])?
+    assert found[0] == [NULL, 0, 0] && found[1] == [1]
+    assert tables([2, 0, 65, 0, 11, 1, 1, 4, 65, 0, 11, 3, 208, 112, 11, 210, 0, 11, 210, 1, 11])?[0] == [NULL, 0, 1]
+    assert tables([2, 5, 112, 2, 210, 1, 11, 208, 112, 11, 6, 1, 65, 0, 11, 112, 1, 210, 0, 11])?[1] == [0]
+}
+
+test "elements outside their table stop the instance, even when there are none" {
+    assert tables([1, 0, 65, 3, 11, 0])?[0].len() == 3
+    for offset in [4u8, 127] {
+        let stopped = try { let _ = tables([1, 0, 65, offset, 11, 0])?; false } catch {
+            Crash { trap, .. } => trap.fault is .TableBounds,
+            _ => ?,
+        }
+        assert stopped
+    }
+}
+
+test "element segments name what exists" {
+    assert refusal(with_elements([1, 2, 2, 65, 0, 11, 0, 0])).contains("table 2 does not exist")
+    assert refusal(with_elements([1, 3, 0, 1, 2])).contains("function 2 does not exist")
+    assert refusal(with_elements([1, 1, 1, 0])).contains("element kind")
+    assert refusal(with_elements([1, 5, 127, 0])).contains("holds references")
+    assert refusal(with_elements([1, 7, 112, 1, 208, 111, 11])).contains("found externref")
+    assert refusal(with_elements([1, 5, 112, 1, 210, 0, 1, 11])).contains("several instructions")
+    assert refusal(with_elements([1, 5, 112, 1, 65, 0, 11])).contains("expected funcref")
+}
+
+test "an indirect call matches the shape of a type, not its number" {
+    assert outcome(dispatcher(), ["0"], 40) == "18"
+    assert outcome(dispatcher(), ["1"], 40).contains("another signature")
+    assert outcome(dispatcher(), ["2"], 40).contains("entry is null")
+    assert outcome(dispatcher(), ["3"], 40).contains("table access")
+    assert outcome(dispatcher(), ["4294967295"], 40).contains("table access")
+}
+
+priv fn switchboard(ops: [u8]) -> Vec<u8> {
+    let bytes = dispatcher().slice(0, 44)
+    bytes.push_bytes([
+        9, 6, 1, 1, 0, 2, 1, 0,
+        10, (ops.len() + 17).to_u8(), 3, 7, 0, 32, 0, 32, 0, 106, 11, 4, 0, 65, 42, 11, (ops.len() + 2).to_u8(), 0,
+    ])
+    bytes.push_bytes(ops)
+    bytes.push(11)
+    bytes
+}
+
+test "a passive segment installs functions until it is dropped" {
+    let install = switchboard([65, 2, 65, 1, 65, 1, 252, 12, 0, 0, 252, 13, 0, 65, 12, 32, 0, 17, 1, 0])
+    assert outcome(install, ["2"], 100) == "24"
+    let twice = switchboard([252, 13, 0, 252, 13, 0, 65, 3, 32, 0, 65, 0, 252, 12, 0, 0, 65, 54])
+    assert outcome(twice, ["0"], 40) == "54"
+    assert outcome(twice, ["1"], 40).contains("segment out of bounds")
+}
+
+test "table instructions name what exists" {
+    assert refusal(switchboard([0, 252, 13, 2])).contains("element segment 2 does not exist")
+    assert refusal(switchboard([0, 252, 12, 0, 1])).contains("table 1 does not exist")
+    assert refusal(switchboard([65, 0, 65, 1, 66, 2, 252, 12, 0, 0, 65, 0])).contains("expected i32")
+    assert refusal(switchboard([252, 16, 1])).contains("table 1 does not exist")
+    assert refusal(switchboard([0, 252, 14, 1, 0])).contains("table 1 does not exist")
+    assert outcome(switchboard([252, 16, 0]), ["0"], 10) == "3"
+}
+
+test "tables grow, fill and hand out references" {
+    assert outcome(switchboard([210, 0, 65, 2, 252, 15, 0, 26, 252, 16, 0]), ["0"], 20) == "5"
+    assert outcome(switchboard([65, 0, 210, 0, 65, 3, 252, 17, 0, 65, 9, 65, 2, 17, 1, 0]), ["0"], 20) == "18"
+    assert outcome(switchboard([65, 1, 210, 0, 38, 0, 65, 1, 37, 0, 209]), ["0"], 20) == "0"
+    assert outcome(switchboard([65, 3, 37, 0, 209]), ["0"], 20).contains("table access")
+}
+
+test "table copies read the old entries and check both ends first" {
+    let program = Program.load(with_elements([1, 0, 65, 0, 11, 2, 0, 1]))?
+    let vm = program.boot(Budget { work: 4 })?
+    vm.copy_table(0, 0, 1, 0, 2)?
+    assert vm.tables[0] == [0, 0, 1]
+    vm.copy_table(0, 0, 0, 1, 2)?
+    assert vm.tables[0] == [0, 1, 1]
+    for (at, start, count) in [(1u64, 0u64, 3u64), (2, 0, 2), (0, 4, 0), (1, 0, 2)] {
+        assert try { vm.copy_table(0, 0, at, start, count)?; false } catch { Fault.TableBounds | Fault.OutOfWork => true, _ => ? }
+        assert vm.tables[0] == [0, 1, 1]
+    }
+}

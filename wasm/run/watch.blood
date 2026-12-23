@@ -1,0 +1,27 @@
+namespace wasm
+
+@derive(Copy)
+pub struct Moment {
+    pub function: u32
+    pub pc: u64
+    pub depth: u64
+    pub step: u64
+}
+
+pub trait Watch {
+    fn on_step(mut w: Self, now: Moment, code: Code, stack: [u64], base: u64, height: u64)
+    fn on_call(mut w: Self, function: u32, at: u64, step: u64)
+    fn on_return(mut w: Self, step: u64)
+}
+
+@derive(Copy)
+pub struct Unwatched {}
+
+impl Watch for Unwatched {
+    @inline(always)
+    fn on_step(mut _w: Unwatched, _now: Moment, _code: Code, _stack: [u64], _base: u64, _height: u64) {}
+    @inline(always)
+    fn on_call(mut _w: Unwatched, _function: u32, _at: u64, _step: u64) {}
+    @inline(always)
+    fn on_return(mut _w: Unwatched, _step: u64) {}
+}
