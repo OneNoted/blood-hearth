@@ -20,7 +20,7 @@ test "a call answers with its results or the reason it stopped" {
         assert stopped.error.starts_with("unreachable executed after 36 steps\n  in interrupt @243")
         assert answer(try run(example("scale.wasm")?, r#"["nope"]"#)).contains("no function is exported")
         assert answer(try run(example("scale.wasm")?, "[]")).contains("names an export")
-        assert answer(try run(example("scale.wasm")?, "{")).contains("array of strings")
+        assert answer(try run(example("scale.wasm")?, "{")).contains("expected a JSON array")
         assert answer(try run(b"PNG", "[]")).contains("not a WebAssembly module")
     }
 }
