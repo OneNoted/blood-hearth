@@ -2,7 +2,7 @@ namespace hearth
 
 fn memory_module(low: u8, high: u8, ops: Vec<u8>) -> Vec<u8> {
     let source = expression(ops)
-    let out = source[0..19]
+    let out = source.slice(0, 19)
     for b in [5u8,4,1,1,low,high] { out.push(b) }
     for i in 19u64..source.len() { out.push(source[i]) }
     out
@@ -25,9 +25,9 @@ test "growth returns previous size, zeroes the tail and respects the maximum" {
     let vm = run_export(p,"a",[],20)?
     assert vm.stack[0] == 1 && vm.memory.len() == 131072
     assert vm.memory[131071] == 0 && p.image.memory.seed.len() == 65536
-    assert evaluate(memory_module(1,1,[65,1,64,0]),[])[0] == mask(32)
-    assert evaluate(memory_module(0,0,[65,0,64,0]),[])[0] == 0
-    assert evaluate(memory_module(1,2,[65,1,64,0,26,63,0]),[])[0] == 2
+    assert evaluate(memory_module(1,1,[65,1,64,0]),[])?[0] == mask(32)
+    assert evaluate(memory_module(0,0,[65,0,64,0]),[])?[0] == 0
+    assert evaluate(memory_module(1,2,[65,1,64,0,26,63,0]),[])?[0] == 2
 }
 
 test "missing memories and oversized data cannot silently pass" {
@@ -49,10 +49,10 @@ test "a store writes little-endian bytes at an unaligned base plus offset" {
 }
 
 test "narrow stores truncate and narrow loads choose the sign" {
-    assert evaluate(memory_module(1,1,[65,0,66,127,60,0,8,65,8,44,0,0]),[])[0] == mask(32)
-    assert evaluate(memory_module(1,1,[65,0,65,127,59,1,1,65,0,47,1,1]),[])[0] == 65535
-    assert evaluate(memory_module(1,1,[65,0,66,127,62,2,0,65,0,52,2,0,66,127,81]),[])[0] == 1
-    assert evaluate(memory_module(1,1,[65,0,66,127,55,3,0,65,0,41,3,0,167]),[])[0] == mask(32)
+    assert evaluate(memory_module(1,1,[65,0,66,127,60,0,8,65,8,44,0,0]),[])?[0] == mask(32)
+    assert evaluate(memory_module(1,1,[65,0,65,127,59,1,1,65,0,47,1,1]),[])?[0] == 65535
+    assert evaluate(memory_module(1,1,[65,0,66,127,62,2,0,65,0,52,2,0,66,127,81]),[])?[0] == 1
+    assert evaluate(memory_module(1,1,[65,0,66,127,55,3,0,65,0,41,3,0,167]),[])?[0] == mask(32)
 }
 
 test "bad alignment, wrong value type and missing address fail validation" {

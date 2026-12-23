@@ -1,6 +1,6 @@
 namespace hearth
 
-@derive(Eq)
+@derive(Copy, Eq)
 enum Kind { Unknown, I32, I64, F32, F64, FuncRef, ExternRef, V128 }
 
 struct Signature {

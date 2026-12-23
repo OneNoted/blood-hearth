@@ -1,5 +1,6 @@
 namespace hearth
 
+@derive(std.Json)
 struct Report { calls: u64, imports: u64, steps: u64 }
 
 fn expected_return(mut vm: Machine, kinds: Vec<Kind>) fails { Issue } {
@@ -23,13 +24,13 @@ fn expected_return(mut vm: Machine, kinds: Vec<Kind>) fails { Issue } {
 
 fn replay(program: Program, rows: Vec<Request>, budget: u64) -> Report fails { Issue } {
     let vm = with_tape(program, rows)?
-    complete_replay(program, mut vm, budget)
+    complete_replay(program, mut vm, budget)?
 }
 
 fn profile_replay(program: Program, rows: Vec<Request>, budget: u64) -> Profile fails { Issue } {
     let vm = launch_metered(program, rows)?
     let report = complete_replay(program, mut vm, budget)?
-    Profile { report: report, meter: vm.meter }
+    Profile { report: report, meter: vm.meter.clone() }
 }
 
 fn start_replay(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
@@ -55,13 +56,13 @@ fn run_request(program: Program, mut vm: Machine, budget: u64, row: u64, name: s
             imports: vm.tape.imports - imports
         })
     }
-    sig
+    sig.to_owned()
 }
 
 fn profile_call(program: Program, name: str, inputs: Vec<str>, budget: u64) -> Profile fails { Issue } {
     let vm = launch_metered(program, [])?
     let report = single_call(program, mut vm, name, inputs, budget)?
-    Profile { report: report, meter: vm.meter }
+    Profile { report: report, meter: vm.meter.clone() }
 }
 
 fn single_call(program: Program, mut vm: Machine, name: str, inputs: Vec<str>, budget: u64) -> Report fails { Issue } {
@@ -75,12 +76,12 @@ fn complete_replay(program: Program, mut vm: Machine, budget: u64) -> Report fai
     let calls = 0u64
     while vm.tape.next < vm.tape.rows.len() {
         let row = vm.tape.next + 1
-        let event = vm.tape.rows[vm.tape.next]
+        let event = vm.tape.rows[vm.tape.next].clone()
         if event.name != "call" || event.args.len() == 0 {
             fail Issue { at: 0, why: "row $row: expected call and export name" }
         }
         vm.tape.next += 1
-        let sig = run_request(program, mut vm, budget, row, event.args[0], event.args[1..event.args.len()])?
+        let sig = run_request(program, mut vm, budget, row, event.args[0], event.args.slice(1, event.args.len()))?
         expected_return(mut vm, sig.results)?
         calls += 1
     }

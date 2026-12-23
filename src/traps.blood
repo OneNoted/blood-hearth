@@ -6,7 +6,7 @@ fn trap_text(bytes: Vec<u8>, at: u64) -> str {
     while end < bytes.len() && end - at <= 256 {
         if bytes[end] == 0 {
             let value = bytes[at..end]
-            return std.text.from_utf8_slice(value.view_of()) ?? ""
+            return std.text.from_utf8_slice(value) ?? ""
         }
         end += 1
     }

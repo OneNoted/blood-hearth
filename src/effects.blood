@@ -59,6 +59,6 @@ fn consume(mut state: Types, op: Op, expected: Vec<Kind>) fails { Issue } {
 }
 
 fn mark_dead(mut state: Types) {
-    while state.stack.len() > state.floor { let _ = state.stack.pop() }
+    while state.stack.len() > state.floor { let _ = try state.stack.pop() }
     state.dead = true
 }

@@ -34,10 +34,10 @@ fn sections(bytes: Vec<u8>) -> Vec<Section> fails { Issue } {
             last = rank
         }
         let length = natural(mut r)?
-        let body = region(mut r, length)?
-        let name = names[id]
+        let body = within(mut r, length)?
+        let name = names[id].clone()
         if id == 0 {
-            let cursor = body
+            let cursor = body.clone()
             name = read_name(mut cursor)?
         }
         parts.push(Section { at: at, id: id, name: name, body: body })

@@ -8,7 +8,7 @@ struct Reader {
 }
 
 fn reader(bytes: Vec<u8>) -> Reader {
-    Reader { bytes: bytes, end: bytes.len() }
+    Reader { bytes: bytes.clone(), end: bytes.len() }
 }
 
 fn byte(mut r: Reader) -> u8 fails { Issue } {
@@ -18,11 +18,11 @@ fn byte(mut r: Reader) -> u8 fails { Issue } {
     b
 }
 
-fn region(mut r: Reader, length: u64) -> Reader fails { Issue } {
+fn within(mut r: Reader, length: u64) -> Reader fails { Issue } {
     if length > r.end - r.pos { fail Issue { at: r.pos, why: "region exceeds enclosing length" } }
     let start = r.pos
     r.pos += length
-    Reader { bytes: r.bytes, pos: start, end: r.pos }
+    Reader { bytes: r.bytes.clone(), pos: start, end: r.pos }
 }
 
 fn natural(mut r: Reader) -> u64 fails { Issue } {
@@ -38,7 +38,7 @@ fn natural(mut r: Reader) -> u64 fails { Issue } {
 
 fn read_name(mut r: Reader) -> str fails { Issue } {
     let size = natural(mut r)?
-    let name = region(mut r, size)?
+    let name = within(mut r, size)?
     std.text.from_utf8_slice(name.bytes.view_of()[name.pos..name.end]) ?? fail Issue { at: name.pos, why: "invalid UTF-8 name" }
 }
 

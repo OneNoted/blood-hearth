@@ -42,6 +42,6 @@ fn table_access(mut vm: Machine, op: Op) fails { Issue } {
         vm.tables[target].slots.copy_within(dest, source, count)
         return
     }
-    let slots = if op.action == 12 { vm.elements[op.arg] } else { vm.tables[op.other].slots }
+    let slots = if op.action == 12 { vm.elements[op.arg].clone() } else { vm.tables[op.other].slots.clone() }
     for i in 0u64..count { vm.tables[target].slots[dest + i] = slots[source + i] }
 }

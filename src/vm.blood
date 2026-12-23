@@ -60,18 +60,18 @@ fn enter(program: Program, mut vm: Machine, index: u64, at: u64) fails { Issue }
 }
 
 fn instantiate(program: Program) -> Machine fails { Issue } {
-    with_tape(program, [])
+    with_tape(program, [])?
 }
 
 fn with_tape(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
-    initialize(program, rows, Meter {})
+    initialize(program, rows, Meter {})?
 }
 
 fn initialize(program: Program, rows: Vec<Request>, meter: Meter) -> Machine fails { Issue } {
     let vm = Machine {
-        meter: meter, tape: Tape { rows: rows },
-        tables: program.image.tables, elements: program.image.elements,
-        memory: program.image.memory.seed, segments: program.image.memory.segments
+        meter: meter.clone(), tape: Tape { rows: rows.clone() },
+        tables: program.image.tables.clone(), elements: program.image.elements.clone(),
+        memory: program.image.memory.seed.clone(), segments: program.image.memory.segments.clone()
     }
     for g in program.image.globals { vm.globals.push(g.bits) }
     if program.image.start is .Some { value } { enter(program, mut vm, value, 0)? }
@@ -92,7 +92,7 @@ fn begin_export(program: Program, mut vm: Machine, name: str, args: Vec<u64>) fa
             fail Issue { at: 0, why: "argument $i does not fit i32" }
         }
     }
-    vm.stack = args
+    vm.stack = args.clone()
     enter(program, mut vm, index, 0)?
 }
 
@@ -106,7 +106,7 @@ fn leave(program: Program, mut vm: Machine, frame: Frame) {
     let n = signature(program.image, frame.index).results.len()
     move_results(mut vm, frame.base, n)
     vm.labels.truncate(frame.outer)
-    let _ = vm.frames.pop()
+    let _ = try vm.frames.pop()
 }
 
 fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
@@ -128,7 +128,7 @@ fn step(program: Program, mut vm: Machine, budget: u64) fails { Issue } {
     } else if opener(code) {
         enter_block(program, mut vm, top, op)?
     } else if code == 5 || (code == 11 && vm.labels.len() > frame.outer) {
-        let _ = vm.labels.pop()
+        let _ = try vm.labels.pop()
         if code == 5 { vm.frames[top].pc = op.end + 1 }
     } else if code == 11 || code == 15 {
         leave(program, mut vm, frame)

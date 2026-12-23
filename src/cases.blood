@@ -3,32 +3,16 @@ namespace hearth
 struct Request { name: str, args: Vec<str> }
 struct Answer { line: str, steps: u64 }
 
-fn request_list(value: std.json.Value) -> Vec<std.json.Value> fails { Issue } {
-    match value {
-        .List(items) => items,
-        _ => fail Issue { at: 0, why: "expected a JSON array" },
-    }
-}
-
 fn requests(text: str) -> Vec<Request> fails { Issue } {
     if text.len() > 4194304 { fail Issue { at: 0, why: "case file exceeds 4 MiB" } }
-    let root = try { std.json.decode<std.json.Value>(text)? } catch {
-        std.json.Bad { at: offset, message, .. } => { fail Issue { at: offset, why: message } },
+    let rows = try { std.json.decode<Vec<Vec<str>>>(text)? } catch {
+        bad => fail Issue { at: bad.offset(), why: bad.format() },
     }
-    let list = request_list(root)?
-    if list.len() > 16384 { fail Issue { at: 0, why: "too many cases" } }
+    if rows.len() > 16384 { fail Issue { at: 0, why: "too many cases" } }
     let calls: Vec<Request> = []
-    for row in list {
-        let fields = request_list(row)?
+    for fields in rows {
         if fields.len() == 0 { fail Issue { at: 0, why: "missing function name" } }
-        let words: Vec<str> = []
-        for field in fields {
-            match field {
-                .Str(s) => words.push(s),
-                _ => fail Issue { at: 0, why: "case fields must be strings" },
-            }
-        }
-        calls.push(Request { name: words[0], args: words[1..words.len()] })
+        calls.push(Request { name: fields[0].clone(), args: fields.slice(1, fields.len()) })
     }
     calls
 }
@@ -58,11 +42,11 @@ fn invoke(program: Program, mut vm: Machine, job: Request, budget: u64, fresh: b
 }
 
 fn collect_cases(program: Program, jobs: Vec<Request>, budget: u64) -> Vec<str> fails { Issue } {
-    series(program, jobs, budget, false)
+    series(program, jobs, budget, false)?
 }
 
 fn session(program: Program, jobs: Vec<Request>, budget: u64) -> Vec<str> fails { Issue } {
-    series(program, jobs, budget, true)
+    series(program, jobs, budget, true)?
 }
 
 fn series(program: Program, jobs: Vec<Request>, budget: u64, persistent: bool) -> Vec<str> fails { Issue } {

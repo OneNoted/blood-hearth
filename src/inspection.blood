@@ -1,5 +1,6 @@
 namespace hearth
 
+@derive(std.Json)
 struct Inspection {
     profile: ProfileReport
     calls: Vec<Invocation>
@@ -7,28 +8,28 @@ struct Inspection {
 }
 
 fn inspection(program: Program, vm: Machine, report: Report) -> Inspection fails { Issue } {
-    let tape = vm.meter.timeline
-    let summary = profile_data(program, Profile { report: report, meter: vm.meter })?
-    Inspection { profile: summary, calls: tape.calls, offsets: tape.offsets }
+    let tape = vm.meter.timeline.clone()
+    let summary = profile_data(program, Profile { report: report.clone(), meter: vm.meter.clone() })?
+    Inspection { profile: summary, calls: tape.calls.clone(), offsets: tape.offsets.clone() }
 }
 
 fn inspect_call(program: Program, name: str, inputs: Vec<str>) -> Inspection fails { Issue } {
     let vm = launch_with_detail(program, [], true)?
     let report = single_call(program, mut vm, name, inputs, 1000000)?
-    inspection(program, vm, report)
+    inspection(program, vm, report)?
 }
 
 fn inspect_replay(program: Program, rows: Vec<Request>) -> Inspection fails { Issue } {
     let vm = launch_with_detail(program, rows, true)?
     let report = complete_replay(program, mut vm, 4000000)?
-    inspection(program, vm, report)
+    inspection(program, vm, report)?
 }
 
 fn embed_report(data: Inspection, template: str) -> str fails { Issue } {
     let parts = template.split("@@HEARTH@@")
     if parts.len() != 2 { fail Issue { at: 0, why: "expected one data marker in report template" } }
     let body = std.json.encode(data).replace("<", "\\u003c")
-    let out = parts[0]
+    let out = parts[0].clone()
     out.push(body)
     out.push(parts[1])
     out
@@ -39,19 +40,19 @@ fn inspection_page(data: Inspection, template: str, sheet: str, script: str) -> 
         fail Issue { at: 0, why: "incomplete inspector template" }
     }
     let page = template.replace("@@SHEET@@", sheet).replace("@@SCRIPT@@", script)
-    embed_report(data, page)
+    embed_report(data, page)?
 }
 
-fn offline_report(args: Vec<str>) -> str needs { std.sys.Fs } fails { Issue, std.sys.IoError } {
+fn offline_report(args: Vec<str>) -> str needs { std.sys.Fs } fails { Issue, std.sys.IoError, std.Malformed } {
     let image = load(std.sys.Fs.read(args[1])?)?
     let data = if args[0] == "report" {
         let rows = requests(std.sys.Fs.read_text(args[2])?)?
         inspect_replay(link_replay(image)?, rows)?
     } else {
-        inspect_call(prepare(image)?, args[2], args[3..args.len()])?
+        inspect_call(prepare(image)?, args[2], args.slice(3, args.len()))?
     }
     let template = std.sys.Fs.read_text("web/inspect.html")?
     let sheet = std.sys.Fs.read_text("web/inspect.css")?
     let script = std.sys.Fs.read_text("web/inspect.js")?
-    inspection_page(data, template, sheet, script)
+    inspection_page(data, template, sheet, script)?
 }

@@ -4,10 +4,10 @@ fn usage() -> str {
     "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file\n  session FILE JSON  call exports on one shared instance\n  replay FILE JSON  verify imports and returns on one instance\n  profile FILE JSON  show instruction counts for a verified replay\n  profile-call FILE FN [ARGS...]  profile a single export\n  report FILE JSON  write a replay as standalone HTML\n  report-call FILE FN [ARGS...]  write a single-call HTML profile"
 }
 
-fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError } {
-    if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.println(usage()); return 0 }
+fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError, std.Malformed } {
+    if args.len() == 1 && args[0] == "--help" { say(usage())?; return 0 }
     if (args.len() == 3 && args[0] == "report") || (args.len() >= 3 && args[0] == "report-call") {
-        std.sys.Stdio.println(offline_report(args)?)
+        say(offline_report(args)?)?
         return 0
     }
     if args.len() == 3 && (args[0] == "replay" || args[0] == "profile") {
@@ -15,9 +15,9 @@ fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issu
         let program = link_replay(load(std.sys.Fs.read(args[1])?)?)?
         if args[0] == "profile" {
             let profile = profile_replay(program, rows, 4000000)?
-            std.sys.Stdio.println(std.json.encode(profile_data(program, profile)?))
+            say(std.json.encode(profile_data(program, profile)?))?
         } else {
-            std.sys.Stdio.println(replay_text(replay(program, rows, 4000000)?))
+            say(replay_text(replay(program, rows, 4000000)?))?
         }
         return 0
     }
@@ -26,40 +26,41 @@ fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issu
         let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
         let answers = if args[0] == "session" { session(program, jobs, 4000000)? }
             else { collect_cases(program, jobs, 4000000)? }
-        for line in answers { std.sys.Stdio.println(line) }
+        for line in answers { say(line)? }
         return 0
     }
     if args.len() >= 3 && args[0] == "profile-call" {
         let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        let profile = profile_call(program, args[2], args[3..args.len()], 1000000)?
-        std.sys.Stdio.println(std.json.encode(profile_data(program, profile)?))
+        let profile = profile_call(program, args[2], args.slice(3, args.len()), 1000000)?
+        say(std.json.encode(profile_data(program, profile)?))?
         return 0
     }
     if args.len() >= 3 && (args[0] == "run" || args[0] == "trace") {
         let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        execute(program, args[2], args[3..args.len()], args[0] == "trace")?
+        execute(program, args[2], args.slice(3, args.len()), args[0] == "trace")?
         return 0
     }
     if args.len() == 2 {
-        if args[0] == "sections" { std.sys.Stdio.println(directory(std.sys.Fs.read(args[1])?)?); return 0 }
+        if args[0] == "sections" { say(directory(std.sys.Fs.read(args[1])?)?)?; return 0 }
         if args[0] == "check" {
             let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-            std.sys.Stdio.println("checked ${program.code.len()} functions, ${program.instructions} instructions")
+            say("checked ${program.code.len()} functions, ${program.instructions} instructions")?
             return 0
         }
-        if args[0] == "disasm" { std.sys.Stdio.println(disassemble(load(std.sys.Fs.read(args[1])?)?)?); return 0 }
-        if args[0] == "imports" { std.sys.Stdio.println(import_text(load(std.sys.Fs.read(args[1])?)?)); return 0 }
-        if args[0] == "exports" { std.sys.Stdio.println(interface_text(load(std.sys.Fs.read(args[1])?)?)); return 0 }
+        if args[0] == "disasm" { say(disassemble(load(std.sys.Fs.read(args[1])?)?)?)?; return 0 }
+        if args[0] == "imports" { say(import_text(load(std.sys.Fs.read(args[1])?)?))?; return 0 }
+        if args[0] == "exports" { say(interface_text(load(std.sys.Fs.read(args[1])?)?))?; return 0 }
     }
     std.sys.Stdio.eprintln(usage())
     2
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv, std.os.Libc } {
+    provide { std.sys.Host } {
         try { launch(std.os.args())? } catch {
             Issue { at, why } => { std.sys.Stdio.eprintln("hearth: byte $at: $why"); 2u8 },
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("hearth: $path: $kind"); 1u8 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("hearth: $path: ${kind.message()}"); 1 },
+            std.Malformed { at } => { std.sys.Stdio.eprintln("hearth: byte $at: invalid UTF-8"); 2 },
         }
     }
 }

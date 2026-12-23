@@ -18,7 +18,8 @@ test "disassembly accepts a padded subopcode" {
 }
 
 test "bulk operations reject bad memories, unknown operations and truncated targets" {
-    for invalid in [[252u8,8,1,2],[252u8,10,1,0],[252u8,10,0,1],[252u8,11,1],[252u8,70],[252u8,9,128]] {
+    let malformed: Vec<Vec<u8>> = [[252,8,1,2],[252,10,1,0],[252,10,0,1],[252,11,1],[252,70],[252,9,128]]
+    for invalid in malformed {
         let r = reader(invalid)
         let rejected = try {
             let _ = decode(mut r)?
@@ -79,7 +80,7 @@ test "the checker reports bulk operations and operand types" {
 
 fn passive_module(ops: Vec<u8>) -> Vec<u8> {
     let source = memory_module(1,1,ops)
-    let out = source[0..32]
+    let out = source.slice(0, 32)
     for b in [12u8,1,1] { out.push(b) }
     for i in 32u64..source.len() { out.push(source[i]) }
     for b in [11u8,7,1,1,4,52,18,120,86] { out.push(b) }

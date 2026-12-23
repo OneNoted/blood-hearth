@@ -2,18 +2,18 @@ namespace hearth
 
 test "if values select an arm without executing the other one" {
     let pick: Vec<u8> = [65,1,4,127,65,41,5,0,11]
-    assert evaluate(expression(pick), [])[0] == 41
+    assert evaluate(expression(pick), [])?[0] == 41
     pick[1] = 0
     assert run_error(expression(pick), "a", [], 10).contains("unreachable")
-    assert evaluate(expression([65,0,4,127,0,5,65,2,11]), [])[0] == 2
-    assert evaluate(expression([65,0,4,64,0,11,65,7]), [])[0] == 7
+    assert evaluate(expression([65,0,4,127,0,5,65,2,11]), [])?[0] == 2
+    assert evaluate(expression([65,0,4,64,0,11,65,7]), [])?[0] == 7
 }
 
 test "outer values stay below the nested validation floor" {
     assert problem(expression([65,2,2,127,65,1,106,11])).contains("underflow")
     assert problem(expression([65,2,2,64,27,11])).contains("underflow")
-    assert evaluate(expression([65,2,2,127,65,4,11,106]), [])[0] == 6
-    assert evaluate(expression([3,127,2,127,65,8,11,11]), [])[0] == 8
+    assert evaluate(expression([65,2,2,127,65,4,11,106]), [])?[0] == 6
+    assert evaluate(expression([3,127,2,127,65,8,11,11]), [])?[0] == 8
 }
 
 test "both arms have to match the declared result even for a constant condition" {
@@ -30,34 +30,34 @@ test "an indexed block preserves its parameters for the selected arm" {
         3,2,1,0,7,5,1,1,97,0,0,
         10,14,1,12,0,65,8,32,0,4,0,65,1,106,11,11
     ])
-    assert evaluate(module, [0])[0] == 8
-    assert evaluate(module, [1])[0] == 9
+    assert evaluate(module, [0])?[0] == 8
+    assert evaluate(module, [1])?[0] == 9
 }
 
 test "return from a nested block destroys all open regions" {
-    assert evaluate(expression([2,127,3,127,65,7,15,11,11]), [])[0] == 7
+    assert evaluate(expression([2,127,3,127,65,7,15,11,11]), [])?[0] == 7
 }
 
 test "a branch drops temporaries while preserving a block result" {
-    assert evaluate(expression([2,127,65,12,65,9,12,0,0,11]), [])[0] == 9
-    assert evaluate(expression([65,12,65,23,12,0,0]), [])[0] == 23
+    assert evaluate(expression([2,127,65,12,65,9,12,0,0,11]), [])?[0] == 9
+    assert evaluate(expression([65,12,65,23,12,0,0]), [])?[0] == 23
     assert problem(expression([65,1,12,1])).contains("invalid label")
     assert problem(expression([2,127,12,0,11])).contains("underflow")
 }
 
 test "untaken br_if keeps its argument for the fallthrough" {
     let source: Vec<u8> = [2,127,65,7,65,0,13,0,65,3,106,11]
-    assert evaluate(expression(source), [])[0] == 10
+    assert evaluate(expression(source), [])?[0] == 10
     source[5] = 1
-    assert evaluate(expression(source), [])[0] == 7
+    assert evaluate(expression(source), [])?[0] == 7
     assert problem(expression([2,127,66,2,65,0,13,0,11])).contains("expected i32")
 }
 
 test "a table branches to the default for an out of range selector" {
     let source: Vec<u8> = [2,127,2,127,65,41,65,0,14,1,0,1,11,65,1,106,11]
-    assert evaluate(expression(source), [])[0] == 42
+    assert evaluate(expression(source), [])?[0] == 42
     source[7] = 127
-    assert evaluate(expression(source), [])[0] == 41
+    assert evaluate(expression(source), [])?[0] == 41
     assert problem(expression([2,127,2,64,65,0,14,1,0,1,11,65,0,11])).contains("table target")
     assert problem(expression([65,1,65,1,14,1,99,0])).contains("invalid label")
 }
@@ -68,7 +68,7 @@ test "a loop label receives new parameters and drops stale values on the back ed
         3,2,1,0,7,5,1,1,97,0,0,
         10,18,1,16,0,32,0,3,0,65,1,107,34,0,32,0,13,0,11,11
     ])
-    assert evaluate(module, [201])[0] == 0
+    assert evaluate(module, [201])?[0] == 0
     assert run_error(module, "a", [0], 101).contains("instruction limit")
 }
 

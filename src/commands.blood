@@ -1,5 +1,9 @@
 namespace hearth
 
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
 fn argument(text: str, kind: Kind) -> u64 fails { Issue } {
     let bad = Issue { at: 0, why: "expected a ${kind_name(kind)} integer" }
     if text.len() == 0 { fail bad }
@@ -69,20 +73,20 @@ fn arguments(sig: Signature, inputs: Vec<str>) -> Vec<u64> fails { Issue } {
     args
 }
 
-fn drive(program: Program, mut vm: Machine, trace: bool) needs { std.sys.Stdio } fails { Issue } {
+fn drive(program: Program, mut vm: Machine, trace: bool) needs { std.sys.Stdio } fails { Issue, std.sys.IoError } {
     while vm.frames.len() > 0 {
-        if trace && vm.steps < 2048 { std.sys.Stdio.println(trace_line(program, vm)) }
-        if trace && vm.steps == 2048 { std.sys.Stdio.println("trace truncated after 2048 instructions") }
+        if trace && vm.steps < 2048 { say(trace_line(program, vm))? }
+        if trace && vm.steps == 2048 { say("trace truncated after 2048 instructions")? }
         step(program, mut vm, 1000000)?
     }
 }
 
-fn execute(program: Program, name: str, inputs: Vec<str>, trace: bool) needs { std.sys.Stdio } fails { Issue } {
+fn execute(program: Program, name: str, inputs: Vec<str>, trace: bool) needs { std.sys.Stdio } fails { Issue, std.sys.IoError } {
     let sig = signature(program.image, exported(program, name)?)
     let args = arguments(sig, inputs)?
     let vm = instantiate(program)?
     drive(program, mut vm, trace)?
     begin_export(program, mut vm, name, args)?
     drive(program, mut vm, trace)?
-    std.sys.Stdio.println(result_text(sig.results, vm.stack))
+    say(result_text(sig.results, vm.stack))?
 }

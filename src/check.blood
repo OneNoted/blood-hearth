@@ -67,10 +67,10 @@ fn require_integer(k: Kind, at: u64) fails { Issue } {
 
 fn prepare(source: Image) -> Program fails { Issue } {
     if source.ports.len() > 0 { fail Issue { at: 0, why: "execution requires a module without imports" } }
-    link_replay(source)
+    link_replay(source)?
 }
 
-fn procedure_at(program: Program, index: u64) -> Procedure {
+fn procedure_at(program: Program, index: u64) -> view Procedure {
     program.code[index - program.image.foreign.len()]
 }
 
@@ -97,10 +97,10 @@ fn link_replay(source: Image) -> Program fails { Issue } {
         }
         if entry.kind != 0 { fail Issue { at: 0, why: "unsupported export type" } }
     }
-    let program = Program { image: image }
+    let program = Program { image: image.clone() }
     for f in image.functions {
-        let sig = image.types[f.type_index]
-        let vars = sig.params
+        let sig = image.types[f.type_index].clone()
+        let vars = sig.params.clone()
         for k in sig.params { require_integer(k, f.body.pos)? }
         for k in sig.results { require_integer(k, f.body.pos)? }
         for group in f.locals {

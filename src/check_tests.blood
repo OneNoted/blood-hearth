@@ -2,7 +2,7 @@ namespace hearth
 
 fn expression(bytes: Vec<u8>) -> Vec<u8> {
     let source = constant_module()
-    let prefix = source[0..31]
+    let prefix = source.slice(0, 31)
     prefix[27] = (bytes.len() + 4).to_u8()
     prefix[29] = (bytes.len() + 2).to_u8()
     for b in bytes { prefix.push(b) }

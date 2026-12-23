@@ -17,16 +17,12 @@ fn read_memory(mut r: Reader) -> Linear fails { Issue } {
     let maximum = 256u64
     if size.high is .Some { value } { if value < maximum { maximum = value } }
     let memory = Linear { present: true, maximum: maximum }
-    memory.seed.resize(size.low * 65536, 0u8)
+    memory.seed.resize_u8(size.low * 65536, 0)
     memory
 }
 
-fn write_bytes(mut dst: Vec<u8>, at: u64, src: Vec<u8>) {
-    if src.len() == 0 { return }
-    let end = dst.len()
-    dst.extend_from_slice(src.view_of())
-    dst.copy_within(at, end, src.len())
-    dst.truncate(end)
+fn write_bytes(mut dst: Vec<u8>, at: u64, src: [u8]) {
+    dst.copy_from_slice(at, src, 0, src.len())
 }
 
 fn read_data(mut r: Reader, mut memory: Linear) fails { Issue } {
@@ -42,9 +38,9 @@ fn read_data(mut r: Reader, mut memory: Linear) fails { Issue } {
             offset = initial_bits(mut r, Kind.I32)?
         }
         let size = natural(mut r)?
-        let span = region(mut r, size)?
+        let span = within(mut r, size)?
         let data = r.bytes[span.pos..span.end]
-        if mode == 1 { memory.segments.push(data) }
+        if mode == 1 { memory.segments.push(data.to_vec()) }
         else {
             if offset + size > memory.seed.len() { fail Issue { at: at, why: "data segment exceeds initial memory" } }
             write_bytes(mut memory.seed, offset, data)
@@ -56,6 +52,6 @@ fn read_data(mut r: Reader, mut memory: Linear) fails { Issue } {
 fn grow(mut memory: Vec<u8>, maximum: u64, by: u64) -> u64 {
     let before = memory.len() / 65536
     if by > maximum - before { return mask(32) }
-    if by > 0 { memory.resize((before + by) * 65536, 0u8) }
+    if by > 0 { memory.resize_u8((before + by) * 65536, 0) }
     before
 }

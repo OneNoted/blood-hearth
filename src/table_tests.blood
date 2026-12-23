@@ -71,7 +71,7 @@ fn dispatch_image() -> Vec<u8> {
 test "indirect dispatch matches independently declared equivalent signatures" {
     let source = dispatch_image()
     assert disassemble(load(source)?)?.contains("call_indirect type=1 table=0")
-    assert evaluate(source, [0])[0] == 18
+    assert evaluate(source, [0])?[0] == 18
 }
 
 test "dynamic dispatch distinguishes wrong signatures, empty slots and bounds" {

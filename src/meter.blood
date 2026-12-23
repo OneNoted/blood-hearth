@@ -7,10 +7,12 @@ struct Tally {
     visits: Vec<u64> = []
 }
 
+@derive(std.Json)
 struct Interval { row: u64, index: u64, start: u64, stop: u64, imports: u64 }
 
 struct Profile { report: Report, meter: Meter }
 
+@derive(std.Json)
 struct CallEdge { caller: u64, callee: u64, at: u64, count: u64 }
 
 struct Meter {
@@ -23,7 +25,7 @@ struct Meter {
 }
 
 fn launch_metered(program: Program, rows: Vec<Request>) -> Machine fails { Issue } {
-    launch_with_detail(program, rows, false)
+    launch_with_detail(program, rows, false)?
 }
 
 fn launch_with_detail(program: Program, rows: Vec<Request>, detail: bool) -> Machine fails { Issue } {
@@ -31,11 +33,11 @@ fn launch_with_detail(program: Program, rows: Vec<Request>, detail: bool) -> Mac
     for i in 0u64..function_count(program.image) {
         let tally = Tally {}
         if i >= program.image.foreign.len() {
-            tally.visits.resize(procedure_at(program, i).ops.len(), 0u64)
+            tally.visits = Vec.filled(procedure_at(program, i).ops.len(), 0)
         }
         meter.functions.push(tally)
     }
-    initialize(program, rows, meter)
+    initialize(program, rows, meter)?
 }
 
 fn count_step(mut meter: Meter, frame: Frame, depth: u64) {

@@ -2,7 +2,7 @@ namespace hearth
 
 fn switchboard(ops: Vec<u8>) -> Vec<u8> {
     let source = dispatch_image()
-    let out = source[0..44]
+    let out = source.slice(0, 44)
     for b in [9u8,6,1,1,0,2,1,0,10,(ops.len()+17).to_u8(),3,7,0,32,0,32,0,106,11,4,0,65,42,11] { out.push(b) }
     out.push((ops.len()+2).to_u8())
     out.push(0)
@@ -32,13 +32,13 @@ test "table init and drop validate their immediates and argument types" {
 
 test "dropped segments allow only the empty prefix" {
     let base: Vec<u8> = [252,13,0,252,13,0,65,3,32,0,65,0,252,12,0,0,65,54]
-    assert evaluate(switchboard(base),[0])[0] == 54
+    assert evaluate(switchboard(base),[0])?[0] == 54
     assert run_error(switchboard(base), "a", [1], 40).contains("element segment out of bounds")
 }
 
 fn switches() -> Machine fails { Issue } {
     let source = element_image([1,0,65,0,11,2,0,1])
-    instantiate(prepare(load(source)?)?)
+    instantiate(prepare(load(source)?)?)?
 }
 
 test "table.copy takes output then input table and preserves null slots" {
@@ -86,7 +86,7 @@ test "table copies check both extents and remaining budget before writing" {
 }
 
 test "check both table numbers on copy and the result of table.size" {
-    assert evaluate(switchboard([252,16,0]), [0])[0] == 3
+    assert evaluate(switchboard([252,16,0]), [0])?[0] == 3
     assert problem(switchboard([252,16,1])).contains("invalid table")
     assert problem(switchboard([0,252,14,1,0])).contains("invalid table")
     assert problem(switchboard([0,252,14,0,1])).contains("invalid table")

@@ -14,11 +14,11 @@ fn run_error(bytes: Vec<u8>, name: str, args: Vec<u64>, steps: u64) -> str {
 }
 
 test "execute integer instructions and select against raw register values" {
-    assert evaluate(constant_module(), [])[0] == 42
-    assert evaluate(expression([65,127,65,2,106]), [])[0] == 1
-    assert evaluate(expression([65,127,65,0,65,1,27]), [])[0] == mask(32)
-    assert evaluate(expression([65,127,65,0,65,0,27]), [])[0] == 0
-    assert evaluate(expression([66,42,66,2,126,167]), [])[0] == 84
+    assert evaluate(constant_module(), [])?[0] == 42
+    assert evaluate(expression([65,127,65,2,106]), [])?[0] == 1
+    assert evaluate(expression([65,127,65,0,65,1,27]), [])?[0] == mask(32)
+    assert evaluate(expression([65,127,65,0,65,0,27]), [])?[0] == 0
+    assert evaluate(expression([66,42,66,2,126,167]), [])?[0] == 84
 }
 
 test "return discards temporary values and stops the current body" {

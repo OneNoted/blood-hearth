@@ -1,8 +1,8 @@
 namespace hearth
 
 fn debug_labels(body: Reader, fallback: Vec<str>) -> Vec<str> fails { Issue } {
-    let r = body
-    let labels = fallback
+    let r = body.clone()
+    let labels = fallback.clone()
     let _ = read_name(mut r)?
     let next = 0u64
     while r.pos < r.end {
@@ -10,7 +10,7 @@ fn debug_labels(body: Reader, fallback: Vec<str>) -> Vec<str> fails { Issue } {
         if id < next { fail Issue { at: r.pos - 1, why: "out-of-order name subsection" } }
         next = id + 1
         let size = natural(mut r)?
-        let fields = region(mut r, size)?
+        let fields = within(mut r, size)?
         if id != 1 { continue }
         let entries = count(mut fields)?
         let first = 0u64
@@ -30,19 +30,18 @@ fn debug_labels(body: Reader, fallback: Vec<str>) -> Vec<str> fails { Issue } {
 }
 
 fn function_labels(image: Image) -> Vec<str> {
-    let labels: Vec<str> = []
-    labels.resize(function_count(image), "")
+    let labels: Vec<str> = Vec.from_fn(function_count(image)) { i => "" }
     for port in image.ports {
         if port.kind == 0 { labels[port.index] = "${port.module}.${port.field}" }
     }
     for entry in image.exports {
-        if entry.kind == 0 && labels[entry.index].len() == 0 { labels[entry.index] = entry.name }
+        if entry.kind == 0 && labels[entry.index].len() == 0 { labels[entry.index] = entry.name.clone() }
     }
     for i in 0u64..labels.len() {
         if labels[i].len() == 0 { labels[i] = "#$i" }
     }
     if image.name_section is .Some { value } {
-        return try { debug_labels(value, labels)? } catch { Issue { .. } => labels }
+        return try { debug_labels(value, labels)? } catch { Issue { .. } => labels.clone() }
     }
     labels
 }

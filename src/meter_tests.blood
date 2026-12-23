@@ -7,7 +7,7 @@ fn nesting_program() -> Program fails { Issue } {
         7,5,1,1,97,0,1,
         10,16,2,6,0,65,21,12,0,11,
         7,0,16,0,16,0,106,11
-    ]))?)
+    ]))?)?
 }
 
 test "two invocations add visits and separate child work from caller instructions" {

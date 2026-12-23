@@ -33,10 +33,10 @@ test "row numbers distinguish wrong results, missing results and stray imports" 
     rows[2].args = []
     assert replay_problem(rows, 20).contains("row 3")
     rows = sensor_session()
-    let _ = rows.pop()
+    let _ = try rows.pop()
     assert replay_problem(rows, 20).contains("row 6")
     rows = sensor_session()
-    rows.push(rows[1])
+    rows.push(rows[1].clone())
     assert replay_problem(rows, 20).contains("row 7")
 }
 

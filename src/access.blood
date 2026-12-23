@@ -8,7 +8,7 @@ fn access_name(code: u8) -> str {
         "i64.load8_s","i64.load8_u","i64.load16_s","i64.load16_u","i64.load32_s","i64.load32_u",
         "i32.store","i64.store","","","i32.store8","i32.store16","i64.store8","i64.store16","i64.store32",
     ]
-    names[code - 40]
+    names[code - 40].clone()
 }
 
 fn access_power(code: u8) -> u64 {

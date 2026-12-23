@@ -19,7 +19,7 @@ fn read_tables(mut r: Reader) -> Vec<Table> fails { Issue } {
         let maximum = match size.high { .Some { value } => value, .None => 4294967295u64 }
         let table = Table { maximum: maximum }
         let empty: Option<u64> = .None
-        table.slots.resize(size.low, empty)
+        table.slots = Vec.filled(size.low, empty)
         tables.push(table)
     }
     tables
@@ -77,11 +77,11 @@ fn read_elements(mut r: Reader, mut image: Image) fails { Issue } {
 fn call_type(image: Image, mut state: Types, op: Op) -> Signature fails { Issue } {
     if op.code == 16 {
         if op.arg >= function_count(image) { fail check_error(op, "invalid function ${op.arg}") }
-        return signature(image, op.arg)
+        return signature(image, op.arg).to_owned()
     }
     if op.other >= image.tables.len() { fail check_error(op, "invalid table ${op.other}") }
     if op.arg >= image.types.len() { fail check_error(op, "invalid type ${op.arg}") }
-    let sig = image.types[op.arg]
+    let sig = image.types[op.arg].clone()
     for k in sig.params { require_integer(k, op.at)? }
     for k in sig.results { require_integer(k, op.at)? }
     let _ = expect_kind(mut state, op, Kind.I32)?

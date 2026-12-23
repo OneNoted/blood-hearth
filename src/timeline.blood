@@ -1,5 +1,6 @@
 namespace hearth
 
+@derive(std.Json)
 struct Invocation {
     index: u64
     parent: u64

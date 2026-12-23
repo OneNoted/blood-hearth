@@ -8,13 +8,12 @@ struct Surrounding {
 }
 
 fn block_signature(image: Image, op: Op) -> Signature fails { Issue } {
-    let empty: Vec<Kind> = []
     let sig = match op.block {
-        .Empty => Signature { params: empty, results: empty },
-        .Value { kind } => Signature { params: empty, results: [kind] },
+        .Empty => Signature { params: [], results: [] },
+        .Value { kind } => Signature { params: [], results: [kind] },
         .Named { index } => {
             if index >= image.types.len() { fail check_error(op, "invalid block type index $index") }
-            image.types[index]
+            image.types[index].clone()
         },
     }
     for k in sig.params { require_integer(k, op.at)? }
@@ -37,21 +36,21 @@ fn open_types(image: Image, mut state: Types, op: Op) fails { Issue } {
         }
     }
     consume(mut state, op, sig.params)?
-    state.outer.push(Surrounding { op: op, sig: sig, floor: state.floor, dead: state.dead })
+    state.outer.push(Surrounding { op: op.clone(), sig: sig.clone(), floor: state.floor, dead: state.dead })
     state.floor = state.stack.len()
     state.dead = false
     for kind in sig.params { state.stack.push(kind) }
 }
 
 fn close_types(mut state: Types, op: Op) fails { Issue } {
-    let outer = state.outer[state.outer.len() - 1]
+    let outer = state.outer[state.outer.len() - 1].clone()
     consume(mut state, op, outer.sig.results)?
     if state.stack.len() > state.floor { fail check_error(op, "extra operand at end of block") }
     if op.code == 5 {
         state.dead = false
         for kind in outer.sig.params { state.stack.push(kind) }
     } else {
-        let _ = state.outer.pop()
+        let _ = try state.outer.pop()
         state.dead = outer.dead
         state.floor = outer.floor
         for kind in outer.sig.results { state.stack.push(kind) }
@@ -85,10 +84,10 @@ fn enter_block(program: Program, mut vm: Machine, top: u64, op: Op) fails { Issu
 fn destination(state: Types, op: Op, results: Vec<Kind>, depth: u64) -> Vec<Kind> fails { Issue } {
     let count = state.outer.len()
     if depth > count { fail check_error(op, "invalid label $depth") }
-    if depth == count { return results }
+    if depth == count { return results.clone() }
     let target = state.outer[count - 1 - depth]
-    if target.op.code == 3 { return target.sig.params }
-    target.sig.results
+    if target.op.code == 3 { return target.sig.params.clone() }
+    target.sig.results.clone()
 }
 
 fn check_branch(mut state: Types, op: Op, results: Vec<Kind>) fails { Issue } {

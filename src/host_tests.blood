@@ -34,12 +34,12 @@ fn read_port() -> Port {
     Port { module: "probe", field: "read", kind: 0, index: 0, detail: "" }
 }
 
-fn probe_reply(fields: Vec<str>) -> Vec<u64> fails { Issue } {
+fn probe_reply(move fields: Vec<str>) -> Vec<u64> fails { Issue } {
     let sig = Signature { params: [Kind.I32, Kind.I64], results: [Kind.I64, Kind.I32] }
-    exchange(read_port(), sig, Request { name: "import", args: fields }, [43, 4294967295, 5], 7, 110)
+    exchange(read_port(), sig, Request { name: "import", args: fields }, [43, 4294967295, 5], 7, 110)?
 }
 
-fn probe_error(fields: Vec<str>) -> str {
+fn probe_error(move fields: Vec<str>) -> str {
     try { let _ = probe_reply(fields)?; "" } catch {
         Issue { at, why } => { assert at == 110; why },
     }
@@ -68,7 +68,7 @@ test "replay rejects port drift, argument drift and an invalid result width" {
 
 test "one tape serves a re-export and an ordinary call without guest frames for imports" {
     let program = link_replay(load(sensor_module())?)?
-    let rows = [
+    let rows: Vec<Request> = [
         Request { name: "import", args: ["m", "f", "5", "=>", "-1"] },
         Request { name: "import", args: ["m", "f", "8", "=>", "30"] }
     ]

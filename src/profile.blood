@@ -1,7 +1,9 @@
 namespace hearth
 
+@derive(std.Json)
 struct InstructionReport { at: u64, op: str, hits: u64 }
 
+@derive(std.Json)
 struct FunctionReport {
     index: u64
     name: str
@@ -13,6 +15,7 @@ struct FunctionReport {
     code: Vec<InstructionReport> = []
 }
 
+@derive(std.Json)
 struct ProfileReport {
     schema: u64 = 1
     summary: Report
@@ -25,7 +28,7 @@ struct ProfileReport {
 }
 
 fn profile_data(program: Program, profile: Profile) -> ProfileReport fails { Issue } {
-    bounded_profile(program, profile, 33554432)
+    bounded_profile(program, profile, 33554432)?
 }
 
 fn report_space(remaining: u64, need: u64, at: u64) -> u64 fails { Issue } {
@@ -41,15 +44,15 @@ fn bounded_profile(program: Program, profile: Profile, budget: u64) -> ProfileRe
     }
     let remaining = report_space(budget, 512 + 160 * meter.spans.len() + 144 * meter.edges.len(), 0)?
     let report = ProfileReport {
-        summary: profile.report, depth: meter.max_depth, instructions: program.instructions,
-        edges: meter.edges, spans: meter.spans
+        summary: profile.report.clone(), depth: meter.max_depth, instructions: program.instructions,
+        edges: meter.edges.clone(), spans: meter.spans.clone()
     }
     for i in 0u64..labels.len() {
         let tally = meter.functions[i]
         let sig = signature(program.image, i)
         remaining = report_space(remaining, 232 + labels[i].len() * 6 + signature_size(sig) * 12, 0)?
         let view = FunctionReport {
-            index: i, name: labels[i], signature: signature_text(sig),
+            index: i, name: labels[i].clone(), signature: signature_text(sig),
             imported: i < program.image.foreign.len(), calls: tally.calls, own: tally.own, total: tally.total
         }
         if !view.imported {

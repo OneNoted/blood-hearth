@@ -104,7 +104,7 @@ fn op_text(op: Op) -> str {
 }
 
 fn decode_body(f: Routine) -> Vec<Op> fails { Issue } {
-    let r = f.body
+    let r = f.body.clone()
     let ops: Vec<Op> = []
     let open: Vec<u64> = []
     let labels = 0u64

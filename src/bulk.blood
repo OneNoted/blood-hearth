@@ -34,7 +34,7 @@ fn decode_bulk(mut r: Reader, at: u64) -> Op fails { Issue } {
 }
 
 fn check_bulk(image: Image, mut state: Types, op: Op) fails { Issue } {
-    if op.action >= 12 { return check_table_op(image, mut state, op) }
+    if op.action >= 12 { return check_table_op(image, mut state, op)? }
     let memory = image.memory
     if op.action == 8 || op.action == 9 {
         if memory.data_count is .None { fail check_error(op, "missing data count") }
@@ -46,7 +46,7 @@ fn check_bulk(image: Image, mut state: Types, op: Op) fails { Issue } {
 }
 
 fn bulk_access(mut vm: Machine, op: Op) fails { Issue } {
-    if op.action >= 12 { return table_access(mut vm, op) }
+    if op.action >= 12 { return table_access(mut vm, op)? }
     if op.action == 9 {
         vm.segments[op.arg] = []
         return
@@ -64,7 +64,7 @@ fn bulk_access(mut vm: Machine, op: Op) fails { Issue } {
     vm.bulk_left -= count
     if count == 0 { return }
     if op.action == 8 {
-        let span = vm.segments[op.arg][source..source + count]
+        let span = vm.segments[op.arg].slice(source, source + count)
         write_bytes(mut vm.memory, dest, span)
     } else if op.action == 10 {
         vm.memory.copy_within(dest, source, count)

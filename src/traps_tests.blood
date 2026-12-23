@@ -29,7 +29,7 @@ test "the message reader ignores a null pointer, invalid UTF-8 and unterminated 
     assert trap_text(bytes,3) == ""
     assert trap_text(bytes,5) == ""
     assert trap_text(bytes,mask(64)) == ""
-    bytes.resize(400, 97u8)
+    bytes.resize_u8(400, 97)
     bytes.push(0)
     assert trap_text(bytes,5) == ""
 }

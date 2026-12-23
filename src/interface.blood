@@ -41,7 +41,7 @@ fn read_exports(mut r: Reader, functions: u64) -> Vec<Export> fails { Issue } {
         let at = r.pos
         let name = read_name(mut r)?
         if seen.get(name) ?? false { fail Issue { at: at, why: "duplicate export name" } }
-        seen.insert(name, true)
+        seen.insert(name.clone(), true)
         let kind = byte(mut r)?
         if kind > 3 { fail Issue { at: r.pos - 1, why: "unsupported export kind $kind" } }
         let index = natural(mut r)?
@@ -53,7 +53,7 @@ fn read_exports(mut r: Reader, functions: u64) -> Vec<Export> fails { Issue } {
 
 fn read_function(mut r: Reader, index: u64) -> Routine fails { Issue } {
     let length = natural(mut r)?
-    let body = region(mut r, length)?
+    let body = within(mut r, length)?
     let groups = count(mut body)?
     let locals: Vec<LocalRun> = []
     let slots = 0u64
@@ -74,7 +74,7 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
     let image = Image {}
     let declarations: Vec<u64> = []
     for s in sections(bytes)? {
-        let r = s.body
+        let r = s.body.clone()
         if s.id == 1 {
             let n = count(mut r)?
             for i in 0u64..n { image.types.push(read_signature(mut r)?) }
@@ -97,9 +97,9 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
             }
         } else {
             if s.id == 0 && s.name == "name" && image.name_section is .None {
-                image.name_section = .Some { value: r }
+                image.name_section = .Some { value: s.body.clone() }
             }
-            if s.id != 0 { image.other.push(s) }
+            if s.id != 0 { image.other.push(s.clone()) }
             continue
         }
         exhausted(r)?
@@ -120,13 +120,12 @@ fn load(bytes: Vec<u8>) -> Image fails { Issue } {
 fn signature_size(sig: Signature) -> u64 { sig.params.len() + sig.results.len() }
 
 fn external_kind(kind: u8) -> str {
-    let labels = ["func","table","memory","global"]
-    labels[kind]
+    match kind { 0 => "func", 1 => "table", 2 => "memory", _ => "global" }
 }
 
 fn function_count(image: Image) -> u64 { image.foreign.len() + image.functions.len() }
 
-fn signature(image: Image, index: u64) -> Signature {
+fn signature(image: Image, index: u64) -> view Signature {
     if index < image.foreign.len() { return image.types[image.foreign[index]] }
     image.types[image.functions[index - image.foreign.len()].type_index]
 }

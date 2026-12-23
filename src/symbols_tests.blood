@@ -4,8 +4,8 @@ fn with_names(data: Vec<u8>) -> Vec<u8> {
     let source = constant_module()
     source.push(0u8)
     source.push((5 + data.len()).to_u8())
-    source.extend_from_slice([4u8,110,97,109,101].view_of())
-    source.extend_from_slice(data.view_of())
+    source.push_bytes([4,110,97,109,101])
+    source.push_bytes(data)
     source
 }
 
@@ -13,7 +13,7 @@ test "skip other subsections and prefer a UTF-8 debug name to an export" {
     let module = with_names([0,2,1,77,1,5,1,0,2,195,169,2,1,0])
     let image = load(module)?
     assert function_labels(image) == ["é"]
-    assert evaluate(module, [])[0] == 42
+    assert evaluate(module, [])?[0] == 42
 }
 
 test "bad debug records fall back to the public name without partial results" {
@@ -24,7 +24,7 @@ test "bad debug records fall back to the public name without partial results" {
     for data in broken {
         let module = with_names(data)
         assert function_labels(load(module)?) == ["a"]
-        assert evaluate(module, [])[0] == 42
+        assert evaluate(module, [])?[0] == 42
     }
 }
 

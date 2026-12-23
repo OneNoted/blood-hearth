@@ -18,9 +18,9 @@ fn initial_bits(mut r: Reader, kind: Kind) -> u64 fails { Issue } {
 }
 
 fn declarations(source: Image) -> Image fails { Issue } {
-    let image = source
+    let image = source.clone()
     for s in source.other {
-        let r = s.body
+        let r = s.body.clone()
         if s.id == 4 {
             image.tables = read_tables(mut r)?
         } else if s.id == 5 {
