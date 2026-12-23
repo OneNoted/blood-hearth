@@ -23,6 +23,8 @@ pub struct Signature {
     pub results: Vec<ValType>
 }
 
+pub fn Signature.len(s: Signature) -> u64 { s.params.len() + s.results.len() }
+
 pub fn Signature.text(s: Signature) -> str {
     "${type_list(s.params)} -> ${type_list(s.results)}"
 }

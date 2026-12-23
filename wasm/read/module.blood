@@ -2,6 +2,7 @@ namespace wasm
 
 pub const MAX_ARITY: u32 = 1_000
 pub const MAX_LOCALS: u32 = 50_000
+pub const MAX_TYPES: u64 = 4_194_304
 
 @derive(Copy)
 pub struct LocalRun {
@@ -106,6 +107,7 @@ pub fn Module.parse(move bytes: Vec<u8>) -> Module fails { Error } {
     if hosted + bodies < m.functions.len() { fail .Invalid { at: end, why: "fewer bodies than functions" } }
     if m.data_count is .Some(n) && n != m.data.len() { fail .Invalid { at: end, why: "data count and data section differ" } }
     if m.memories.len() > 1 { fail .Unsupported { at: end, why: "more than one memory" } }
+    if m.type_count() > MAX_TYPES { fail .Unsupported { at: end, why: "more than $MAX_TYPES types across all signatures" } }
     m.labels = read_labels(bytes, sections, m)
     m.sections = move sections
     m.bytes = move bytes
@@ -293,6 +295,13 @@ priv fn read_data(mut r: Reader, m: Module) -> Data fails { Error } {
     }
     let len = r.u32()?
     Data { at, placement, bytes: r.take(len.to_u64())? }
+}
+
+priv fn Module.type_count(m: Module) -> u64 {
+    let total: u64 = 0
+    for i in 0..m.functions.len() { total += m.signature(i.to_u32()).len() }
+    for e in m.exports { if e.item is .Func(i) { total += m.signature(i).len() } }
+    total
 }
 
 pub fn Module.signature(m: Module, function: u32) -> view Signature { m.types[m.functions[function].sig] }

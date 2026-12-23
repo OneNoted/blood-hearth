@@ -127,7 +127,9 @@ priv fn Instance.push(mut vm: Instance, bits: u64) {
 }
 
 priv fn Instance.reserve(mut vm: Instance, size: u64) {
-    if size > vm.stack.len() { vm.stack.append_move(Vec.filled(size - vm.stack.len(), 0)) }
+    if size <= vm.stack.len() { return }
+    let grown = std.num.max(size, std.num.min(2 * vm.stack.len(), MAX_STACK))
+    vm.stack.append_move(Vec.filled(grown - vm.stack.len(), 0))
 }
 
 pub fn Instance.charge(mut vm: Instance, work: u64) fails { Fault } {
@@ -147,7 +149,7 @@ priv fn Instance.enter<W: Watch>(mut vm: Instance, p: Program, function: u32, at
             if vm.frames.len() == MAX_DEPTH { fail Trap { at, fault: .CallDepth } }
             if base + code.peak.to_u64() > MAX_STACK { fail Trap { at, fault: .StackSize } }
             try { vm.charge(floor - vm.height)? } catch { fault => fail Trap { at, fault } }
-            vm.reserve(std.num.max(base + code.peak.to_u64(), std.num.min(2 * vm.stack.len(), MAX_STACK)))
+            vm.reserve(base + code.peak.to_u64())
             for i in vm.height..floor { vm.stack[i] = 0 }
             vm.height = floor
             vm.frames.push(Frame { function, pc: 0, base })

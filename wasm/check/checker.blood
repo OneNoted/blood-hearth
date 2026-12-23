@@ -111,7 +111,8 @@ priv fn Checker.local(c: Checker, index: u32) -> ValType fails { Error } {
 
 priv fn Checker.invalid(c: Checker, move why: str) -> Error { .Invalid { at: c.at, why } }
 
-priv fn Checker.known(c: Checker, types: [ValType]) fails { Error } {
+priv fn Checker.known(mut c: Checker, types: [ValType]) fails { Error } {
+    c.charge(types.len())?
     for type_ in types {
         if type_ is .V128 { fail .Unsupported { at: c.at, why: "SIMD values" } }
     }

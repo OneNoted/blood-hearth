@@ -133,3 +133,15 @@ test "segments need a table, a memory and a matching count" {
     assert parse_error([4, 4, 1, 127, 0, 1]).contains("a table holds references")
     assert parse_error([5, 5, 2, 0, 1, 0, 1]).contains("more than one memory")
 }
+
+test "a long signature shared by many functions is refused" {
+    let many: u64 = 4300
+    let payload: Vec<u8> = [1, 237, 7, 1, 96, 232, 7]
+    for _i in 0..1000 { payload.push(127) }
+    payload.push(0)
+    payload.push_bytes([3, (((many + 2) & 127) | 128).to_u8(), ((many + 2) >> 7).to_u8(), ((many & 127) | 128).to_u8(), (many >> 7).to_u8()])
+    for _i in 0..many { payload.push(0) }
+    payload.push_bytes([10, ((3 * many + 2) & 127 | 128).to_u8(), (((3 * many + 2) >> 7) & 127).to_u8(), ((many & 127) | 128).to_u8(), (many >> 7).to_u8()])
+    for _i in 0..many { payload.push_bytes([2, 0, 11]) }
+    assert parse_error(payload).contains("types across all signatures")
+}
