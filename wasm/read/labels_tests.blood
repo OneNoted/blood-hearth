@@ -31,3 +31,12 @@ test "without names a function keeps its index and an import its source" {
 test "control characters in names cannot reach a terminal" {
     assert Module.parse(named([1, 7, 1, 0, 4, 27, 91, 50, 74]))?.labels == ["\\x1b[2J"]
 }
+
+test "names made by the Blood compiler lose their package and hash" {
+    let hash = "$$79305a717d4947d3b307a775edb00db4"
+    assert unmangled("blood$$chimes_chimes.bell$hash") == "chimes.bell"
+    assert unmangled("blood$$blood_core_blood_core.store.open$hash") == "blood_core.store.open"
+    assert unmangled("blood$$app_tools.run$hash") == "app_tools.run"
+    assert unmangled("blood$$chimes_chimes.bell") == "blood$$chimes_chimes.bell"
+    assert unmangled("_start") == "_start"
+}

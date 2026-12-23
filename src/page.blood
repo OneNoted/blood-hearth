@@ -1,6 +1,6 @@
 namespace hearth
 
-const PAGE_HEAD: str = r###"<!doctype html>
+const PAGE: str = r###"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -230,9 +230,7 @@ dialog p { margin: 14px 0 }
   <p>This file contains the decoded instructions and their execution order. It excludes argument values and memory contents.</p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
-<script id="data" type="application/json">"###
-
-const PAGE_TAIL: str = r###"</script>
+<script id="data" type="application/json">@@DATA@@</script>
 <script>
 "use strict"
 

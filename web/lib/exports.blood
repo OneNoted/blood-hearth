@@ -1,0 +1,21 @@
+namespace hearth.web
+
+@export("hearth_open")
+pub fn hearth_open(module: [u8], mut out: [u8]) -> u32 { hand_over(answer(try describe(module)), mut out) }
+
+@export("hearth_disasm")
+pub fn hearth_disasm(module: [u8], function: u32, mut out: [u8]) -> u32 { hand_over(answer(try disassemble(module, function)), mut out) }
+
+@export("hearth_run")
+pub fn hearth_run(module: [u8], call: [u8], mut out: [u8]) -> u32 { hand_over(answer(try run(module, call)), mut out) }
+
+@export("hearth_inspect")
+pub fn hearth_inspect(module: [u8], call: [u8], mut out: [u8]) -> u32 { hand_over(answer(try inspect(module, call)), mut out) }
+
+@export("hearth_replay")
+pub fn hearth_replay(module: [u8], transcript: [u8], mut out: [u8]) -> u32 { hand_over(answer(try replay(module, transcript)), mut out) }
+
+priv fn hand_over(answer: str, mut out: [u8]) -> u32 {
+    if answer.len() <= out.len() { let _ = std.slice.copy_from(mut out, answer) }
+    answer.len().to_u32()
+}

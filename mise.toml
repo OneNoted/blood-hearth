@@ -4,7 +4,7 @@ run = "blood check"
 
 [tasks.lint]
 description = "Lint the engine and the program"
-run = "blood lint src wasm"
+run = "blood lint src wasm web"
 
 [tasks.test]
 description = "Run every test"
@@ -15,8 +15,24 @@ description = "Build the program as build/hearth"
 run = ["mkdir -p build", "blood build -o build/hearth"]
 
 [tasks.embed]
-description = "Copy web/inspect.* into the program"
-run = "web/embed.sh > src/page.blood"
+description = "Copy the report page from web/ into the program"
+run = "web/page.sh blood > src/page.blood"
+
+[tasks.web]
+description = "Build the browser workbench in build/web"
+run = [
+    "mkdir -p build/web/examples",
+    "blood build hearth.web --opt z --target wasm32-unknown-unknown --emit cdylib -o build/web/hearth.wasm",
+    "web/page.sh html > build/web/report.html",
+    "cp web/index.html web/index.css web/index.js web/hearth.js web/inspect.css build/web/",
+    "cp examples/*.wasm build/web/examples/",
+]
+
+[tasks.guest]
+description = "Rebuild examples/chimes.wasm with Blood"
+dir = "examples/chimes"
+env = { BLOOD_CPU = "-mno-simd128" }
+run = "blood build chimes --target wasm32-unknown-unknown --emit cdylib --symbols -o ../chimes.wasm"
 
 [tasks.oracle]
 description = "Compare Hearth with V8 on random modules (needs Node and wasm-tools)"

@@ -1,0 +1,8 @@
+Package {
+    name: "hearth.web"
+    src: "lib"
+    caps: []
+    test_caps: [.Fs]
+    ffi: Ffi { symbols: ["hearth_*"] }
+    deps: [Dep { name: "wasm", caps: [] }]
+}

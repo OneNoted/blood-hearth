@@ -82,5 +82,5 @@ test "a trace can start late and end early" {
     let tracer = Tracer.new(program, 3, 2)
     let _ = program.run("a", [], Budget {}, mut tracer)?
     let lines = tracer.text.to_str()?.lines()
-    assert lines == ["3  a  @44  call 0  [21]", "4  #0  @36  i32.const 21  []"]
+    assert lines == ["3  a  @41  call 0  [21]", "4  #0  @32  i32.const 21  []"]
 }

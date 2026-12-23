@@ -1,6 +1,5 @@
 namespace hearth
 
 fn report_page(data: wasm.Inspection) -> str {
-    let json = std.json.encode(data).replace("<", "\\u003c")
-    "${PAGE_HEAD}$json${PAGE_TAIL}"
+    PAGE.replace("@@DATA@@", std.json.encode(data).replace("<", "\\u003c"))
 }

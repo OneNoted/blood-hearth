@@ -1,21 +1,4 @@
 namespace chimes
 
 @export("phrases")
-fn phrases(beats: i32) -> i32 {
-    if beats < 0 || beats > 16 { return 0 }
-    if beats == 0 { return 1 }
-    bell(beats) + wood(beats) + drum(beats)
-}
-
-test "equal instruments never meet" {
-    assert phrases(2) == 1
-    assert phrases(3) == 3
-    assert phrases(6) == 8
-}
-
-test "short bars and the enumeration limit" {
-    assert phrases(-1) == 0
-    assert phrases(0) == 1
-    assert phrases(16) == 227
-    assert phrases(17) == 0
-}
+pub fn phrases(beats: i32) -> i32 { count_phrases(beats) }

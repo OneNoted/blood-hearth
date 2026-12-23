@@ -39,7 +39,7 @@ test "the first difference is reported with its row" {
         (r#""m","f","4""#, r#""m","g","4""#, "row 5: m.f is called, but the transcript has m.g"),
         (r#""=>","7""#, r#""=>""#, "row 5: expected 1 results, got 0"),
         (r#""=>","7""#, r#""=>","4294967296""#, "row 5: 4294967296 does not fit in i32"),
-        (r#""7""#, "\"7\"],[\"return\"", "expected a return"),
+        (r#"["return","7"]"#, r#"["return","7"],["return"]"#, "row 7: expected a call"),
         (r#"["call","x""#, r#"["call","z""#, "row 4: no function is exported"),
         (r#""x","4""#, r#""x""#, "row 4: expected 1 arguments (i32)"),
     ] {

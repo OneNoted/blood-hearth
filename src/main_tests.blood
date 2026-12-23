@@ -35,8 +35,7 @@ test "the page in the program is the page in web" {
         let page = std.sys.Fs.read_text("web/inspect.html")?
         let sheet = std.sys.Fs.read_text("web/inspect.css")?
         let script = std.sys.Fs.read_text("web/inspect.js")?
-        let whole = page.replace("@@SHEET@@", "\n$sheet").replace("@@SCRIPT@@", "\n$script")
-        assert "${PAGE_HEAD}@@DATA@@${PAGE_TAIL}" == whole
+        assert PAGE == page.replace("@@SHEET@@", "\n$sheet").replace("@@SCRIPT@@", "\n$script")
     }
 }
 
@@ -44,8 +43,10 @@ test "a report carries the recorded run and nothing that ends the script early" 
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert launch(["report", "examples/scale.wasm", "distance", "-1", "1"]) == 0
         let page = std.sys.Stdio.Capture.stdout_text()?
-        let data = page[PAGE_HEAD.len()..page.len() - PAGE_TAIL.len()].clone()
-        assert page.starts_with(PAGE_HEAD) && page.ends_with(PAGE_TAIL) && !data.contains("<")
+        let start = PAGE.find("@@DATA@@")?
+        let rest = PAGE.len() - start - 8
+        let data = page[start..page.len() - rest].clone()
+        assert page.starts_with(PAGE[..start]) && page.ends_with(PAGE[start + 8..]) && !data.contains("<")
         let decoded = std.json.decode<wasm.Inspection>(data)?
         assert decoded.offsets.len() == 22 && decoded.calls.len() == 3 && decoded.profile.summary.steps == 22
     }
@@ -58,6 +59,6 @@ test "a module can come from standard input and a report go to a file" {
         assert std.sys.Stdio.Capture.stdout_text()? == "checked 0 functions, 0 instructions\n"
         std.sys.Fs.write("start.wasm", b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x05\x01\x01a\0\0\x0a\x04\x01\x02\0\x0b")?
         assert launch(["report", "-o", "out.html", "start.wasm", "a"]) == 0
-        assert std.sys.Fs.read_text("out.html")?.starts_with(PAGE_HEAD)
+        assert std.sys.Fs.read_text("out.html")?.starts_with("<!doctype html>")
     }
 }

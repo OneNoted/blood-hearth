@@ -1,0 +1,166 @@
+namespace hearth.web
+
+const STEPS: u64 = 50_000_000
+
+@derive(std.Json)
+struct Refusal {
+    error: str
+}
+
+@derive(std.Json)
+struct Part {
+    name: str
+    at: u64
+    size: u64
+}
+
+@derive(std.Json)
+struct Port {
+    name: str
+    kind: str
+    detail: str
+}
+
+@derive(std.Json)
+struct Offer {
+    name: str
+    function: u32
+    params: Vec<str>
+    results: Vec<str>
+}
+
+@derive(std.Json)
+struct Unchecked {
+    name: str
+    at: u64
+    why: str
+}
+
+@derive(std.Json)
+struct Description {
+    size: u64
+    functions: u64
+    instructions: u64
+    sections: Vec<Part>
+    imports: Vec<Port>
+    exports: Vec<Offer>
+    unchecked: Vec<Unchecked>
+}
+
+@derive(std.Json)
+struct Line {
+    at: u32
+    text: str
+}
+
+@derive(std.Json)
+struct Listing {
+    name: str
+    signature: str
+    lines: Vec<Line>
+}
+
+@derive(std.Json)
+struct Answer {
+    results: Vec<str>
+    steps: u64
+}
+
+fn answer(outcome: Result<str, Refusal>) -> str {
+    match outcome {
+        .Ok(text) => text.clone(),
+        .Err(refusal) => std.json.encode(refusal),
+    }
+}
+
+fn load(bytes: [u8]) -> wasm.Program fails { Refusal } {
+    try { wasm.Program.load(bytes.to_vec())? } catch { problem => fail Refusal { error: problem.text() } }
+}
+
+fn type_names(types: Vec<wasm.ValType>) -> Vec<str> { [t.name() for t in types] }
+
+fn port(m: wasm.Module, i: wasm.Import) -> Port {
+    let (kind, detail) = match i.item {
+        .Func(index) => ("function", m.signature(index).text()),
+        .Table(index) => ("table", m.tables[index].limits.text()),
+        .Memory(index) => ("memory", m.memories[index].limits.text()),
+        .Global(index) => ("global", m.globals[index].type_.name()),
+    }
+    Port { name: "${i.module}.${i.field}", kind, detail }
+}
+
+fn describe(bytes: [u8]) -> str fails { Refusal } {
+    let p = load(bytes)?
+    let m = p.module
+    let exports: Vec<Offer> = []
+    for e in m.exports {
+        if e.item is .Func(function) {
+            let sig = m.signature(function)
+            exports.push(Offer {
+                name: e.name.clone(), function, params: type_names(sig.params), results: type_names(sig.results),
+            })
+        }
+    }
+    std.json.encode(Description {
+        size: bytes.len(), functions: m.functions.len(), instructions: p.instructions(),
+        sections: [Part { name: s.name.clone(), at: s.at, size: s.body.len() } for s in m.sections],
+        imports: [port(m, i) for i in m.imports], exports,
+        unchecked: [Unchecked { name: m.labels[g.function].clone(), at: g.at, why: g.why.clone() } for g in p.gaps],
+    })
+}
+
+fn disassemble(bytes: [u8], function: u32) -> str fails { Refusal } {
+    try {
+        let m = wasm.Module.parse(bytes.to_vec())?
+        if function >= m.functions.len() { fail Refusal { error: "function $function does not exist" } }
+        let lines: Vec<Line> = []
+        if m.functions[function].body is .Some(body) {
+            let code = wasm.Body.decode(m.bytes, body.code)?
+            for pc in 0..code.instrs.len() { lines.push(Line { at: code.offsets[pc], text: code.text(pc) }) }
+        }
+        std.json.encode(Listing { name: m.labels[function].clone(), signature: m.signature(function).text(), lines })
+    } catch {
+        Refusal { error } => fail Refusal { error },
+        problem => fail Refusal { error: problem.text() },
+    }
+}
+
+fn call<W: wasm.Watch>(p: wasm.Program, call: [u8], steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
+    let words = std.json.decode_bytes<Vec<str>>(call) ?? fail Refusal { error: "a call is an array of strings" }
+    if words.is_empty() { fail Refusal { error: "a call names an export" } }
+    try { p.run(words[0], words.view_of()[1..], wasm.Budget { steps }, mut watch)? } catch {
+        wasm.BadValue { why } => fail Refusal { error: why },
+        crash => fail Refusal { error: crash.text(p) },
+    }
+}
+
+fn run(module: [u8], request: [u8]) -> str fails { Refusal } {
+    let p = load(module)?
+    let quiet = wasm.Unwatched {}
+    let run = call(p, request, STEPS, mut quiet)?
+    std.json.encode(Answer { results: [v.text() for v in run.results], steps: run.totals.steps })
+}
+
+fn inspect(module: [u8], request: [u8]) -> str fails { Refusal } {
+    let p = load(module)?
+    let recorder = wasm.Recorder.new(p)
+    let run = call(p, request, wasm.MAX_RECORDED_STEPS, mut recorder)?
+    inspection(p, run, move recorder)?
+}
+
+fn replay(module: [u8], transcript: [u8]) -> str fails { Refusal } {
+    let p = load(module)?
+    let recorder = wasm.Recorder.new(p)
+    let budget = wasm.Budget { steps: wasm.MAX_RECORDED_STEPS }
+    let run = try { p.replay(wasm.Transcript.parse(std.bytes.to_str(transcript)?)?, budget, mut recorder)? } catch {
+        std.Malformed { .. } => fail Refusal { error: "the transcript is not UTF-8" },
+        wasm.BadValue { why } => fail Refusal { error: why },
+        wasm.Mismatch { row, at, why } => fail Refusal { error: wasm.Mismatch { row, at, why }.text() },
+        crash => fail Refusal { error: crash.text(p) },
+    }
+    inspection(p, run, move recorder)?
+}
+
+fn inspection(p: wasm.Program, run: wasm.Run, move recorder: wasm.Recorder) -> str fails { Refusal } {
+    std.json.encode(wasm.Inspection.new(p, run, move recorder) ?? fail Refusal { error: "the module is too large to inspect" })
+}

@@ -37,7 +37,7 @@ priv fn read_names(section: Reader, fallback: Vec<str>) -> Vec<str> fails { Erro
             if index < free { fail .Invalid { at: names.at, why: "function names out of order" } }
             free = index.to_u64() + 1
             let name = names.name()?
-            if name.len() > 0 { labels[index] = visible(name) }
+            if name.len() > 0 { labels[index] = visible(unmangled(name)) }
         }
         names.expect_end()?
     }
@@ -54,4 +54,14 @@ priv fn visible(name: str) -> str {
         }
     }
     out.into_str() ?? name.clone()
+}
+
+priv fn unmangled(symbol: str) -> str {
+    let end = symbol.len()
+    if !symbol.starts_with("blood$$") || end < 40 || symbol.byte(end - 33) != '$' { return symbol.clone() }
+    let path: view str = symbol[6..end - 33]
+    for i in 0..path.len() {
+        if path.byte(i) == '_' && path[i + 1..].starts_with(path[..i]) { return path[i + 1..].clone() }
+    }
+    path.clone()
 }

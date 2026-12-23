@@ -98,14 +98,14 @@ test "only declared functions become references" {
 
 test "a function Hearth cannot run does not spoil the others" {
     let bytes = doubled_call()
-    bytes[37] = 0xfd
+    bytes[32] = 0xfd
     let program = Program.load(bytes.clone())?
     assert program.gaps.len() == 1 && program.gaps[0].function == 0 && program.codes.len() == 1
-    assert outcome(bytes, [], 10) == "byte 37: instruction 0xfd (not supported)"
+    assert outcome(bytes, [], 10) == "byte 32: instruction 0xfd (not supported)"
 }
 
 test "types that expand without end are refused" {
-    let payload: Vec<u8> = [1, 239, 7, 1, 96, 232, 7]
+    let payload: Vec<u8> = [1, 237, 7, 1, 96, 232, 7]
     for _i in 0..1000 { payload.push(127) }
     payload.push(0)
     assert refusal(module_of(payload)) == ""

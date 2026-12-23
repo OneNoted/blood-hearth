@@ -1,0 +1,52 @@
+namespace hearth.web
+
+priv fn example(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read("examples/$name")? }
+
+test "opening a module describes what a page needs to call it" {
+    provide { std.sys.Host } {
+        let d = std.json.decode<Description>(answer(try describe(example("recorder.wasm")?)))?
+        assert d.size == 556 && d.functions == 4 && d.instructions == 131 && d.unchecked.is_empty()
+        assert d.imports.len() == 3 && d.imports[1].name == "device.micros" && d.imports[1].detail == "() -> (i64)"
+        assert d.exports.len() == 1 && d.exports[0].name == "scan"
+        assert d.exports[0].params == ["i32"] && d.exports[0].results == ["i32"]
+        assert d.sections[0].name == "type" && d.sections[0].at == 8
+    }
+}
+
+test "a call answers with its results or the reason it stopped" {
+    provide { std.sys.Host } {
+        assert answer(try run(example("interchange.wasm")?, r#"["count","8","12","0","60"]"#)) == r#"{"results":["563","3"],"steps":2717}"#
+        let stopped = std.json.decode<Refusal>(answer(try run(example("logger.wasm")?, r#"["interrupt","5"]"#)))?
+        assert stopped.error.starts_with("unreachable executed after 36 steps\n  in interrupt @243")
+        assert answer(try run(example("scale.wasm")?, r#"["nope"]"#)).contains("no function is exported")
+        assert answer(try run(example("scale.wasm")?, "[]")).contains("names an export")
+        assert answer(try run(example("scale.wasm")?, "{")).contains("array of strings")
+        assert answer(try run(b"PNG", "[]")).contains("not a WebAssembly module")
+    }
+}
+
+test "a call and a recording can be inspected step by step" {
+    provide { std.sys.Host } {
+        let one = std.json.decode<wasm.Inspection>(answer(try inspect(example("scale.wasm")?, r#"["distance","-1","1"]"#)))?
+        assert one.offsets.len() == 22 && one.calls.len() == 3 && one.profile.functions[0].calls == 2
+        let all = std.json.decode<wasm.Inspection>(answer(try replay(example("recorder.wasm")?, example("recorder.json")?)))?
+        assert all.profile.summary == wasm.Totals { calls: 6, imports: 12, steps: 720 }
+        assert answer(try replay(example("recorder.wasm")?, example("interrupt.json")?)).contains("row 1: expected a call")
+    }
+}
+
+test "one function can be listed on its own" {
+    provide { std.sys.Host } {
+        let listing = std.json.decode<Listing>(answer(try disassemble(example("scale.wasm")?, 1)))?
+        assert listing.name == "distance" && listing.signature == "(i32, i32) -> (i32)" && listing.lines.len() == 6
+        assert listing.lines[4].at == 81 && listing.lines[4].text == "i32.sub"
+        assert answer(try disassemble(example("scale.wasm")?, 2)).contains("function 2 does not exist")
+    }
+}
+
+test "an answer that does not fit is only measured" {
+    let small: [u8; 4] = [7; 4]
+    assert hand_over("hello", mut small) == 5 && small == [7, 7, 7, 7]
+    let fitting: [u8; 6] = [7; 6]
+    assert hand_over("hello", mut fitting) == 5 && fitting == b"hello\x07"
+}

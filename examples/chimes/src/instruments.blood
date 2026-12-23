@@ -1,22 +1,40 @@
 namespace chimes
 
-@export("bell")
-fn bell(beats: i32) -> i32 {
-    if beats < 1 || beats > 16 { return 0 }
+priv const LONGEST: i32 = 16
+
+priv fn bell(beats: i32) -> i32 {
+    if beats < 1 || beats > LONGEST { return 0 }
     if beats == 1 { return 1 }
     wood(beats - 1) + drum(beats - 1)
 }
 
-@export("wood")
-fn wood(beats: i32) -> i32 {
-    if beats < 2 || beats > 16 { return 0 }
+priv fn wood(beats: i32) -> i32 {
+    if beats < 2 || beats > LONGEST { return 0 }
     if beats == 2 { return 1 }
     bell(beats - 2) + drum(beats - 2)
 }
 
-@export("drum")
-fn drum(beats: i32) -> i32 {
-    if beats < 3 || beats > 16 { return 0 }
+priv fn drum(beats: i32) -> i32 {
+    if beats < 3 || beats > LONGEST { return 0 }
     if beats == 3 { return 1 }
     bell(beats - 3) + wood(beats - 3)
+}
+
+priv fn count_phrases(beats: i32) -> i32 {
+    if beats < 0 || beats > LONGEST { return 0 }
+    if beats == 0 { return 1 }
+    bell(beats) + wood(beats) + drum(beats)
+}
+
+test "equal instruments never meet" {
+    assert count_phrases(2) == 1
+    assert count_phrases(3) == 3
+    assert count_phrases(6) == 8
+}
+
+test "short bars and the longest one" {
+    assert count_phrases(-1) == 0
+    assert count_phrases(0) == 1
+    assert count_phrases(16) == 227
+    assert count_phrases(17) == 0
 }

@@ -1,6 +1,6 @@
 Package {
     name: "chimes"
-    version: "0.1.0"
     src: "src"
-    entry: "chimes.phrases"
+    caps: []
+    ffi: Ffi { symbols: ["phrases"] }
 }

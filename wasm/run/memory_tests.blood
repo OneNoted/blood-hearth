@@ -24,7 +24,7 @@ test "a segment outside the memory stops the instance" {
         Crash { trap, .. } => "${trap.at} ${trap.fault.text(Program.load(bytes)?)}",
         problem => problem.text(),
     }
-    assert why == "17 segment out of bounds"
+    assert why == "16 segment out of bounds"
 }
 
 test "memory grows up to its maximum" {
