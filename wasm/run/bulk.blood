@@ -2,70 +2,89 @@ namespace wasm
 
 @inline(never)
 pub fn Instance.manage(mut vm: Instance, p: Program, instr: Instr, mut height: u64) fails { Fault } {
-    let (takes, gives): (u64, bool) = match instr {
-        .MemorySize | .TableSize(_) | .RefNull(_) | .RefFunc(_) => (0, true),
-        .MemoryGrow | .TableGet(_) | .RefIsNull => (1, true),
-        .TableGrow(_) => (2, true),
-        .TableSet(_) => (2, false),
-        .DataDrop(_) | .ElemDrop(_) => (0, false),
-        _ => (3, false),
-    }
-    height -= takes
-    let a = if takes > 0 { vm.stack[height] } else { 0 }
-    let b = if takes > 1 { vm.stack[height + 1] } else { 0 }
-    let c = if takes > 2 { vm.stack[height + 2] } else { 0 }
-    let result: u64 = 0
     match instr {
-        .MemorySize => { result = vm.memory.len() / PAGE },
-        .MemoryGrow => { result = vm.grow_memory(a)? },
+        .MemorySize => vm.give(vm.memory.len() / PAGE, mut height),
+        .MemoryGrow => {
+            let by = vm.pop(mut height)
+            vm.give(vm.grow_memory(by)?, mut height)
+        },
         .MemoryFill => {
-            vm.reach(a, c)?
-            let target = vm.memory.slice_mut(a, a + c)
-            target.fill(b.to_u8())
+            let (to, value, count) = vm.pop_three(mut height)
+            vm.reach(to, count)?
+            let target = vm.memory.slice_mut(to, to + count)
+            target.fill(value.to_u8())
         },
         .MemoryCopy => {
-            vm.reach(b, c)?
-            vm.reach(a, c)?
-            vm.memory.copy_within(a, b, c)
+            let (to, from, count) = vm.pop_three(mut height)
+            vm.reach(from, count)?
+            vm.reach(to, count)?
+            vm.memory.copy_within(to, from, count)
         },
         .MemoryInit(i) => {
+            let (to, from, count) = vm.pop_three(mut height)
             let bytes = p.module.data[i].bytes
-            if b + c > (if vm.spent_data[i] { 0 } else { bytes.len() }) { fail .SegmentBounds }
-            vm.reach(a, c)?
-            vm.memory.copy_from_slice(a, p.module.bytes, bytes.start + b, c)
+            if from + count > (if vm.spent_data[i] { 0 } else { bytes.len() }) { fail .SegmentBounds }
+            vm.reach(to, count)?
+            vm.memory.copy_from_slice(to, p.module.bytes, bytes.start + from, count)
         },
         .DataDrop(i) => { vm.spent_data[i] = true },
-        .ElemDrop(i) => { vm.spent_elements[i] = true },
-        .TableInit { element, table } => {
-            if vm.spent_elements[element] && b + c > 0 { fail .SegmentBounds }
-            vm.charge(c)?
-            vm.fill_table(p.module.elements[element], table, a, b, c)?
-        },
-        .TableCopy { to, from } => vm.copy_table(to, from, a, b, c)?,
-        .TableFill(i) => {
-            if a + c > vm.tables[i].len() { fail .TableBounds }
-            vm.charge(c)?
-            for at in a..a + c { vm.tables[i][at] = b }
-        },
-        .TableSize(i) => { result = vm.tables[i].len() },
-        .TableGrow(i) => { result = vm.grow_table(p, i, a, b)? },
         .TableGet(i) => {
-            if a >= vm.tables[i].len() { fail .TableBounds }
-            result = vm.tables[i][a]
+            let at = vm.pop(mut height)
+            if at >= vm.tables[i].len() { fail .TableBounds }
+            vm.give(vm.tables[i][at], mut height)
         },
         .TableSet(i) => {
-            if a >= vm.tables[i].len() { fail .TableBounds }
-            vm.tables[i][a] = b
+            let value = vm.pop(mut height)
+            let at = vm.pop(mut height)
+            if at >= vm.tables[i].len() { fail .TableBounds }
+            vm.tables[i][at] = value
         },
-        .RefNull(_) => { result = NULL },
-        .RefFunc(i) => { result = reference(i) },
-        .RefIsNull => { result = truth(a == NULL) },
+        .TableSize(i) => vm.give(vm.tables[i].len(), mut height),
+        .TableGrow(i) => {
+            let by = vm.pop(mut height)
+            let value = vm.pop(mut height)
+            vm.give(vm.grow_table(p, i, value, by)?, mut height)
+        },
+        .TableFill(i) => {
+            let (to, value, count) = vm.pop_three(mut height)
+            if to + count > vm.tables[i].len() { fail .TableBounds }
+            vm.charge(count)?
+            for at in to..to + count { vm.tables[i][at] = value }
+        },
+        .TableCopy { to: target, from: source } => {
+            let (to, from, count) = vm.pop_three(mut height)
+            vm.copy_table(target, source, to, from, count)?
+        },
+        .TableInit { element, table } => {
+            let (to, from, count) = vm.pop_three(mut height)
+            if vm.spent_elements[element] && from + count > 0 { fail .SegmentBounds }
+            vm.charge(count)?
+            vm.fill_table(p.module.elements[element], table, to, from, count)?
+        },
+        .ElemDrop(i) => { vm.spent_elements[i] = true },
+        .RefNull(_) => vm.give(NULL, mut height),
+        .RefFunc(i) => vm.give(reference(i), mut height),
+        .RefIsNull => {
+            let value = vm.pop(mut height)
+            vm.give(truth(value == NULL), mut height)
+        },
         _ => fail .Unreachable,
     }
-    if gives {
-        vm.stack[height] = result
-        height += 1
-    }
+}
+
+priv fn Instance.pop(vm: Instance, mut height: u64) -> u64 {
+    height -= 1
+    vm.stack[height]
+}
+
+priv fn Instance.pop_three(vm: Instance, mut height: u64) -> (u64, u64, u64) {
+    height -= 3
+    (vm.stack[height], vm.stack[height + 1], vm.stack[height + 2])
+}
+
+priv fn Instance.give(mut vm: Instance, bits: u64, mut height: u64) {
+    vm.stack[height] = bits
+    height += 1
 }
 
 priv fn Instance.reach(mut vm: Instance, at: u64, len: u64) fails { Fault } {

@@ -101,7 +101,7 @@ test "a function Hearth cannot run does not spoil the others" {
     bytes[32] = 0xfd
     let program = Program.load(bytes.clone())?
     assert program.gaps.len() == 1 && program.gaps[0].function == 0 && program.codes.len() == 1
-    assert outcome(bytes, [], 10) == "byte 32: instruction 0xfd (not supported)"
+    assert outcome(bytes, [], 10) == "byte 32: SIMD instruction i8x16.extract_lane_s (not supported)"
 }
 
 test "types that expand without end are refused" {
