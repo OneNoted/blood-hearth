@@ -101,7 +101,8 @@ export function showInstruction(walk, step, line, scenes, stopped) {
     const taken = here?.taken ?? 0
     const ended = step === walk.steps - 1
     byId("op").textContent = line.op
-    byId("told").textContent = ended && stopped ? `The run stops here: ${stopped}.` : explain(line.op, { target: line.target, name, taken })
+    const hint = stopped?.startsWith("nothing answers") ? " A recording dropped on this page can answer it." : ""
+    byId("told").textContent = ended && stopped ? `The run stops here: ${stopped}.${hint}` : explain(line.op, { target: line.target, name, taken })
     document.querySelector(".now").classList.toggle("stopped", Boolean(ended && stopped))
     const same = after && walk.owner[step] === walk.owner[step + 1]
     const left = same ? after.operands.slice(here.operands.length - Math.min(taken, here.operands.length)) : []
