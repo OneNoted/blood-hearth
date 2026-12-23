@@ -7,14 +7,32 @@ pub struct Jump {
     pub base: u32
 }
 
+@derive(Copy)
+pub struct Held {
+    pub kind: Option<ValType>
+    pub below: u32
+}
+
 pub struct Code {
     pub body: Body
     pub jumps: Vec<Jump>
-    pub tops: Vec<Option<ValType>>
+    pub held: Vec<Held>
+    pub tops: Vec<u32>
     pub params: u32
     pub results: u32
     pub locals: u32
     pub peak: u32
+}
+
+pub fn Code.operand_kinds(c: Code, pc: u64, count: u64) -> Vec<ValType> {
+    let kinds: Vec<ValType> = Vec.with_capacity(count)
+    let at = c.tops[pc]
+    for _i in 0..count {
+        kinds.push(c.held[at].kind ?? .I64)
+        at = c.held[at].below
+    }
+    kinds.reverse()
+    kinds
 }
 
 @derive(Copy)

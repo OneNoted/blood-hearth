@@ -7,35 +7,23 @@ pub struct Tracer {
     pub labels: Vec<str>
     pub first: u64
     pub last: u64
-    priv types: Vec<Option<ValType>> = []
 }
 
 pub fn Tracer.new(p: Program, first: u64, lines: u64) -> Tracer {
     Tracer { labels: p.module.labels.clone(), first, last: first.saturating_add(lines) }
 }
 
-priv fn Tracer.learn(mut t: Tracer, height: u64, top: Option<ValType>) {
-    if height == 0 { return }
-    t.types.truncate(height - 1)
-    t.types.append_move(Vec.filled(height - 1 - t.types.len(), .None))
-    t.types.push(top)
-}
-
 impl Watch for Tracer {
     fn on_step(mut t: Tracer, now: Moment, code: Code, stack: [u64], base: u64, height: u64) {
-        if now.step >= t.last { return }
+        if now.step < t.first || now.step >= t.last { return }
         let floor = base + code.locals.to_u64()
-        t.learn(height, if height > floor { code.tops[now.pc] } else { .None })
-        if now.step < t.first { return }
         t.text.push_str("${now.step}  ${t.labels[now.function]}  @${code.body.offsets[now.pc]}  ${code.body.text(now.pc)}  [")
         let shown = if height > floor + SHOWN { height - SHOWN } else { floor }
+        let kinds = code.operand_kinds(now.pc, height - shown)
         if shown > floor { t.text.push_str("... ") }
         for i in shown..height {
             if i > shown { t.text.push_byte(' ') }
-            t.text.push_str(match t.types[i] {
-                .Some(kind) => Value { kind, bits: stack[i] }.text(),
-                .None => std.text.show(stack[i]),
-            })
+            t.text.push_str(Value { kind: kinds[i - shown], bits: stack[i] }.text())
         }
         t.text.push_str("]\n")
     }

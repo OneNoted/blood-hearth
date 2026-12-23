@@ -37,6 +37,7 @@ priv struct Scope {
     opener: Opener
     shape: u32
     floor: u64
+    below: u32 = 0
     start: u32
     dead: bool = false
     waiting: Vec<u32> = []
@@ -53,7 +54,9 @@ priv struct TypeRun {
 
 pub struct Checker {
     priv locals: Vec<TypeRun> = []
-    priv stack: Vec<Option<ValType>> = []
+    priv held: Vec<Held> = []
+    priv top: u32 = 0
+    priv height: u64 = 0
     priv scopes: Vec<Scope> = []
     priv jumps: Vec<Jump> = []
     priv peak: u64 = 0
@@ -76,22 +79,25 @@ pub fn Checker.check(mut c: Checker, x: Context, sig: u32, d: Definition) -> Cod
         c.declare(run.count, run.kind)
     }
     let body = Body.decode(x.module.bytes, d.code)?
-    c.stack.clear()
+    c.held = Vec.with_capacity(body.instrs.len())
+    c.held.push(Held { kind: .None, below: 0 })
+    c.top = 0
+    c.height = 0
     c.scopes.clear()
     c.scopes.push(Scope { opener: .Function, shape: sig, floor: 0, start: 0 })
     c.jumps = Vec.filled(body.jumps.to_u64(), Jump { to: 0, keep: 0, base: 0 })
     c.peak = 0
-    let tops: Vec<Option<ValType>> = Vec.with_capacity(body.instrs.len())
+    let tops: Vec<u32> = Vec.with_capacity(body.instrs.len())
     for pc in 0..body.instrs.len() {
         c.at = body.offsets[pc].to_u64()
-        tops.push(if c.stack.is_empty() { .None } else { c.stack[c.stack.len() - 1] })
+        tops.push(c.top)
         c.step(x, body, pc.to_u32())?
-        c.peak = std.num.max(c.peak, c.stack.len())
+        c.peak = std.num.max(c.peak, c.height)
     }
     let locals = c.local_count()
     Code {
-        body: move body, jumps: std.mem.take(mut c.jumps), tops: move tops, params: params.len().to_u32(),
-        results: results.len().to_u32(), locals, peak: locals + c.peak.to_u32(),
+        body: move body, jumps: std.mem.take(mut c.jumps), held: std.mem.take(mut c.held), tops: move tops,
+        params: params.len().to_u32(), results: results.len().to_u32(), locals, peak: locals + c.peak.to_u32(),
     }
 }
 
@@ -123,11 +129,22 @@ priv fn Checker.charge(mut c: Checker, types: u64) fails { Error } {
     if c.work > MAX_WORK { fail .Unsupported { at: c.at, why: "a module whose types take this long to check" } }
 }
 
-priv fn Checker.push(mut c: Checker, kind: ValType) { c.stack.push(.Some(kind)) }
+priv fn Checker.hold(mut c: Checker, kind: Option<ValType>) {
+    c.held.push(Held { kind, below: c.top })
+    c.top = (c.held.len() - 1).to_u32()
+    c.height += 1
+}
+
+priv fn Checker.push(mut c: Checker, kind: ValType) { c.hold(.Some(kind)) }
 
 priv fn Checker.pop_any(mut c: Checker) -> Option<ValType> fails { Error } {
     let scope = c.scopes[c.scopes.len() - 1]
-    if c.stack.len() > scope.floor { return c.stack.pop() ?? .None }
+    if c.height > scope.floor {
+        let found = c.held[c.top]
+        c.top = found.below
+        c.height -= 1
+        return found.kind
+    }
     if scope.dead { return .None }
     fail c.invalid("an operand is missing")
 }
@@ -151,7 +168,8 @@ priv fn Checker.pop_all(mut c: Checker, types: [ValType]) fails { Error } {
 priv fn Checker.kill(mut c: Checker) {
     let top = c.scopes.len() - 1
     c.scopes[top].dead = true
-    c.stack.truncate(c.scopes[top].floor)
+    c.height = c.scopes[top].floor
+    c.top = c.scopes[top].below
 }
 
 priv fn Checker.open(mut c: Checker, x: Context, opener: Opener, block: BlockType, pc: u32) fails { Error } {
@@ -161,14 +179,14 @@ priv fn Checker.open(mut c: Checker, x: Context, opener: Opener, block: BlockTyp
     c.known(params)?
     c.known(x.shapes[shape].results)?
     c.pop_all(params)?
-    c.scopes.push(Scope { opener, shape, floor: c.stack.len(), start: pc + 1 })
+    c.scopes.push(Scope { opener, shape, floor: c.height, below: c.top, start: pc + 1 })
     c.push_all(params)?
 }
 
 priv fn Checker.close(mut c: Checker, x: Context) -> Scope fails { Error } {
     let top = c.scopes[c.scopes.len() - 1]
     c.pop_all(x.shapes[top.shape].results)?
-    if c.stack.len() > top.floor { fail c.invalid("operands are left over at the end of the block") }
+    if c.height > top.floor { fail c.invalid("operands are left over at the end of the block") }
     c.scopes.pop() ?? fail c.invalid("no block is open")
 }
 
@@ -376,7 +394,7 @@ priv fn Checker.select(mut c: Checker, named: Option<ValType>) fails { Error } {
     let second = c.pop_any()?
     let first = c.pop_any()?
     let chosen = first ?? second ?? {
-        c.stack.push(.None)
+        c.hold(.None)
         return
     }
     if chosen.is_ref() { fail c.invalid("select on references must name their type") }

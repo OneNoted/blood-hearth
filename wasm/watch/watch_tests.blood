@@ -77,6 +77,20 @@ test "a trace shows typed operands and hides the locals" {
     assert lines[4] == "4  a  @41  i32.add  [-1 2]"
 }
 
+test "a trace types every result of a call and every value a branch keeps" {
+    let program = Program.load(module_of([
+        1, 16, 3, 96, 2, 127, 127, 2, 126, 126, 96, 0, 1, 126, 96, 0, 2, 126, 126,
+        3, 3, 2, 0, 1,
+        7, 5, 1, 1, 97, 0, 1,
+        10, 31, 2, 11, 0, 66, 128, 128, 128, 128, 32, 66, 5, 11,
+        17, 0, 2, 2, 65, 7, 65, 8, 16, 0, 12, 0, 11, 125, 11,
+    ]))?
+    let tracer = Tracer.new(program, 0, 100)
+    let _ = program.run("a", [], Budget {}, mut tracer)?
+    let lines = tracer.text.to_str()?.lines()
+    assert lines[7].ends_with("br 0  [8589934592 5]") && lines[8].ends_with("i64.sub  [8589934592 5]")
+}
+
 test "a trace can start late and end early" {
     let program = Program.load(doubled_call())?
     let tracer = Tracer.new(program, 3, 2)
