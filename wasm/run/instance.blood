@@ -96,6 +96,7 @@ priv fn Instance.initial(vm: Instance, init: Init) -> u64 {
 pub fn Instance.fill_table(mut vm: Instance, e: Element, table: u32, to: u64, from: u64, count: u64) fails { Fault } {
     if from + count > e.items.len() { fail .SegmentBounds }
     if to + count > vm.tables[table].len() { fail .TableBounds }
+    vm.charge(count)?
     for i in 0..count { vm.tables[table][to + i] = vm.initial(e.items[from + i]) }
 }
 

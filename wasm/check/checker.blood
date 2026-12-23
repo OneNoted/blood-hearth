@@ -239,14 +239,17 @@ priv fn Checker.branch(mut c: Checker, x: Context, depth: u32, jump: u32) -> Tar
 
 priv fn Checker.branch_table(mut c: Checker, x: Context, depths: [u32], jump: u32) fails { Error } {
     c.pop(.I32)?
-    let expected = x.carried(c.target(depths[depths.len() - 1])?)
+    let arity = x.carried(c.target(depths[depths.len() - 1])?).len()
+    let top = c.top
+    let height = c.height
     for i in 0..depths.len() {
         let types = x.carried(c.target(depths[i])?)
-        c.charge(types.len())?
-        if !types.eq(expected) { fail c.invalid("branch targets take different types") }
-        c.link(jump + i.to_u32(), depths[i], types.len())
+        if types.len() != arity { fail c.invalid("branch targets take different numbers of values") }
+        c.pop_all(types)?
+        c.top = top
+        c.height = height
+        c.link(jump + i.to_u32(), depths[i], arity)
     }
-    c.pop_all(expected)?
     c.kill()
 }
 

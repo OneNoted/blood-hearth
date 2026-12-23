@@ -64,6 +64,18 @@ test "a passive segment installs functions until it is dropped" {
     let twice = switchboard([252, 13, 0, 252, 13, 0, 65, 3, 32, 0, 65, 0, 252, 12, 0, 0, 65, 54])
     assert outcome(twice, ["0"], 40) == "54"
     assert outcome(twice, ["1"], 40).contains("segment out of bounds")
+    let endless = switchboard([65, 0, 65, 0, 65, 127, 252, 12, 0, 0, 65, 0])
+    assert outcome(endless, ["0"], 40).contains("segment out of bounds")
+}
+
+test "tables together stay below a limit" {
+    let halves = module_of([
+        1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 4, 11, 2, 112, 0, 128, 128, 32, 112, 0, 128, 128, 32,
+        7, 5, 1, 1, 97, 0, 0, 10, 6, 1, 4, 0, 65, 42, 11,
+    ])
+    assert outcome(halves, [], 10) == "42"
+    halves[31] = 129
+    assert outcome(halves, [], 10).contains("tables are larger than the limit")
 }
 
 test "table instructions name what exists" {

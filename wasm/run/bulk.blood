@@ -58,7 +58,6 @@ pub fn Instance.manage(mut vm: Instance, p: Program, instr: Instr, mut height: u
         .TableInit { element, table } => {
             let (to, from, count) = vm.pop_three(mut height)
             if vm.spent_elements[element] && from + count > 0 { fail .SegmentBounds }
-            vm.charge(count)?
             vm.fill_table(p.module.elements[element], table, to, from, count)?
         },
         .ElemDrop(i) => { vm.spent_elements[i] = true },

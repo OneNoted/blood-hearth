@@ -62,8 +62,16 @@ test "branches carry what their target takes" {
     assert refusal(body([65, 1, 12, 1])).contains("label 1 does not exist")
     assert refusal(body([2, 127, 12, 0, 11])).contains("missing")
     assert refusal(body([2, 127, 66, 2, 65, 0, 13, 0, 11])).contains("expected i32")
-    assert refusal(body([2, 127, 2, 64, 65, 0, 14, 1, 0, 1, 11, 65, 0, 11])).contains("different types")
+    assert refusal(body([2, 127, 2, 64, 65, 0, 14, 1, 0, 1, 11, 65, 0, 11])).contains("different numbers of values")
+    assert refusal(body([2, 127, 2, 126, 66, 1, 65, 0, 14, 1, 0, 1, 11, 26, 65, 0, 11])).contains("expected i32, found i64")
     assert refusal(body([65, 1, 65, 1, 14, 1, 99, 0])).contains("label 99 does not exist")
+}
+
+test "in dead code a branch table may name targets of different types" {
+    let ops: Vec<u8> = [2, 124, 2, 125, 0, 65, 1, 14, 2, 0, 1, 1, 11, 26, 68, 0, 0, 0, 0, 0, 0, 0, 0, 11, 26, 65, 7]
+    assert refusal(body(ops)) == "" && result(ops) == "byte 35: unreachable executed"
+    ops[5] = 66
+    assert refusal(body(ops)).contains("expected i32, found i64")
 }
 
 test "memory instructions need a memory and a fitting alignment" {

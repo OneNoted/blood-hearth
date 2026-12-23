@@ -38,3 +38,11 @@ run = "blood build chimes --target wasm32-unknown-unknown --emit cdylib --symbol
 description = "Compare Hearth with V8 on random modules (needs Node and wasm-tools)"
 depends = ["build"]
 run = ["node tests/oracle/numeric.mjs tests/golden/numeric.json", "node tests/oracle/differential.mjs"]
+
+[tasks.suite]
+description = "Run the official WebAssembly test suite (needs Git, Node and wasm-tools)"
+depends = ["build"]
+run = [
+    "[ -d build/testsuite ] || git clone -q --depth 1 https://github.com/WebAssembly/testsuite build/testsuite",
+    "node tests/oracle/suite.mjs",
+]
