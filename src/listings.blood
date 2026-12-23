@@ -1,8 +1,8 @@
 namespace hearth
 
-fn quoted(text: str) -> str { std.json.encode(text) }
+priv fn quoted(text: str) -> str { std.json.encode(text) }
 
-fn sections_text(m: wasm.Module) -> str {
+priv fn sections_text(m: wasm.Module) -> str {
     let out = "offset  payload  size  section\n"
     for s in m.sections {
         let name = if s.kind is .Custom { "custom ${quoted(s.name)}" } else { s.name.clone() }
@@ -11,7 +11,7 @@ fn sections_text(m: wasm.Module) -> str {
     out
 }
 
-fn item_text(m: wasm.Module, item: wasm.Item) -> str {
+priv fn item_text(m: wasm.Module, item: wasm.Item) -> str {
     match item {
         .Func(i) => m.signature(i).text(),
         .Table(i) => "${m.tables[i].element.name()} ${m.tables[i].limits.text()}",
@@ -20,7 +20,7 @@ fn item_text(m: wasm.Module, item: wasm.Item) -> str {
     }
 }
 
-fn item_name(item: wasm.Item) -> str {
+priv fn item_name(item: wasm.Item) -> str {
     match item {
         .Func(i) => "func $i",
         .Table(i) => "table $i",
@@ -29,14 +29,14 @@ fn item_name(item: wasm.Item) -> str {
     }
 }
 
-fn imports_text(m: wasm.Module) -> str {
+priv fn imports_text(m: wasm.Module) -> str {
     let lines = [
         "${item_name(i.item)} ${quoted(i.module)}.${quoted(i.field)} ${item_text(m, i.item)}\n" for i in m.imports
     ]
     std.text.join(lines, "")
 }
 
-fn exports_text(m: wasm.Module) -> str {
+priv fn exports_text(m: wasm.Module) -> str {
     let out = ""
     for e in m.exports {
         out.push("${item_name(e.item)} ${quoted(e.name)} ${item_text(m, e.item)}")
@@ -51,7 +51,7 @@ fn exports_text(m: wasm.Module) -> str {
     out
 }
 
-fn disassemble(m: wasm.Module, only: Option<str>) needs { std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+priv fn disassemble(m: wasm.Module, only: Option<str>) needs { std.sys.Stdio } fails { Refusal, std.sys.IoError } {
     let out = std.bytes.Bytes.new()
     let found = false
     let broken: u64 = 0
@@ -73,13 +73,13 @@ fn disassemble(m: wasm.Module, only: Option<str>) needs { std.sys.Stdio } fails 
     if broken > 0 { fail Refusal { why: "${wasm.counted(broken, "function")} could not be read to the end" } }
 }
 
-fn check_text(p: wasm.Program) -> str {
+priv fn check_text(p: wasm.Program) -> str {
     let out = "checked ${wasm.counted(p.codes.len(), "function")}, ${wasm.counted(p.instructions(), "instruction")}\n"
     for gap in p.gaps { out.push("not checked: ${p.module.labels[gap.function]}, byte ${gap.at}: ${gap.why}\n") }
     out
 }
 
-fn profile_text(p: wasm.Profile) -> str {
+priv fn profile_text(p: wasm.Profile) -> str {
     let out = "${wasm.counted(p.summary.steps, "step")}, depth ${p.depth}, ${p.visited} of ${p.instructions} instructions visited\n\n"
     out.push("       own     total     calls  function\n")
     let ran = [i for i in 0..p.functions.len() if p.functions[i].calls > 0]
@@ -93,19 +93,19 @@ fn profile_text(p: wasm.Profile) -> str {
 }
 
 @derive(std.Json)
-struct Answer {
+priv struct Answer {
     result: str
     steps: u64
 }
 
 @derive(std.Json)
-struct Failure {
+priv struct Failure {
     error: str
     at: u64
     steps: u64
 }
 
-fn reply_text(reply: wasm.Reply) -> str {
+priv fn reply_text(reply: wasm.Reply) -> str {
     match reply {
         .Answer { results, steps } => std.json.encode(Answer { result: wasm.text_of(results), steps }),
         .Failure { why, at, steps } => std.json.encode(Failure { error: why.clone(), at, steps }),

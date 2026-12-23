@@ -44,7 +44,7 @@ priv const SIMD: [str; 256] = [
     "f64x2.convert_low_i32x4_u",
 ]
 
-pub fn simd_name(op: u32) -> Option<str> {
+priv fn simd_name(op: u32) -> Option<str> {
     if op >= SIMD.len() || SIMD[op].is_empty() { .None } else { .Some(SIMD[op].clone()) }
 }
 

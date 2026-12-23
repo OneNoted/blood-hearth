@@ -57,7 +57,7 @@ priv fn rank(id: u8) -> u8 {
 pub const MAX_BYTES: u64 = 33_554_432
 pub const MAX_SECTIONS: u64 = 65_536
 
-pub fn read_sections(src: [u8]) -> Vec<Section> fails { Error } {
+priv fn read_sections(src: [u8]) -> Vec<Section> fails { Error } {
     let r = Reader.new(src)
     if src.len() < 8 || src[0..4] != b"\0asm" { fail .Invalid { at: 0, why: "not a WebAssembly module" } }
     if src[4..8] != b"\x01\0\0\0" { fail .Unsupported { at: 4, why: "only version 1 core modules" } }

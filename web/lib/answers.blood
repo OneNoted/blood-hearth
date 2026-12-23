@@ -1,29 +1,29 @@
 namespace hearth.web
 
-const STEPS: u64 = 50_000_000
-const SCENES: u64 = 64
+priv const STEPS: u64 = 50_000_000
+priv const SCENES: u64 = 64
 
 @derive(std.Json)
-struct Refusal {
+priv struct Refusal {
     error: str
 }
 
 @derive(std.Json)
-struct Part {
+priv struct Part {
     name: str
     at: u64
     size: u64
 }
 
 @derive(std.Json)
-struct Port {
+priv struct Port {
     name: str
     kind: str
     detail: str
 }
 
 @derive(std.Json)
-struct Offer {
+priv struct Offer {
     name: str
     function: u32
     params: Vec<str>
@@ -31,7 +31,7 @@ struct Offer {
 }
 
 @derive(std.Json)
-struct Unchecked {
+priv struct Unchecked {
     function: u32
     name: str
     at: u64
@@ -39,7 +39,7 @@ struct Unchecked {
 }
 
 @derive(std.Json)
-struct Description {
+priv struct Description {
     size: u64
     functions: u64
     instructions: u64
@@ -50,38 +50,38 @@ struct Description {
 }
 
 @derive(std.Json)
-struct Line {
+priv struct Line {
     at: u32
     text: str
 }
 
 @derive(std.Json)
-struct Listing {
+priv struct Listing {
     name: str
     signature: str
     lines: Vec<Line>
 }
 
 @derive(std.Json)
-struct Answer {
+priv struct Answer {
     results: Vec<str>
     steps: u64
 }
 
-fn answer(outcome: Result<str, Refusal>) -> str {
+priv fn answer(outcome: Result<str, Refusal>) -> str {
     match outcome {
         .Ok(text) => text.clone(),
         .Err(refusal) => std.json.encode(refusal),
     }
 }
 
-fn load(bytes: [u8]) -> wasm.Program fails { Refusal } {
+priv fn load(bytes: [u8]) -> wasm.Program fails { Refusal } {
     try { wasm.Program.load(bytes.to_vec())? } catch { problem => fail Refusal { error: problem.text() } }
 }
 
-fn type_names(types: Vec<wasm.ValType>) -> Vec<str> { [t.name() for t in types] }
+priv fn type_names(types: Vec<wasm.ValType>) -> Vec<str> { [t.name() for t in types] }
 
-fn port(m: wasm.Module, i: wasm.Import) -> Port {
+priv fn port(m: wasm.Module, i: wasm.Import) -> Port {
     let (kind, detail) = match i.item {
         .Func(index) => ("function", m.signature(index).text()),
         .Table(index) => ("table", m.tables[index].limits.text()),
@@ -91,7 +91,7 @@ fn port(m: wasm.Module, i: wasm.Import) -> Port {
     Port { name: "${i.module}.${i.field}", kind, detail }
 }
 
-fn describe(bytes: [u8]) -> str fails { Refusal } {
+priv fn describe(bytes: [u8]) -> str fails { Refusal } {
     let p = load(bytes)?
     let m = p.module
     let exports: Vec<Offer> = []
@@ -111,7 +111,7 @@ fn describe(bytes: [u8]) -> str fails { Refusal } {
     })
 }
 
-fn disassemble(bytes: [u8], function: u32) -> str fails { Refusal } {
+priv fn disassemble(bytes: [u8], function: u32) -> str fails { Refusal } {
     try {
         let m = wasm.Module.parse(bytes.to_vec())?
         if function >= m.functions.len() { fail Refusal { error: "function $function does not exist" } }
@@ -127,7 +127,7 @@ fn disassemble(bytes: [u8], function: u32) -> str fails { Refusal } {
     }
 }
 
-fn request_of(text: [u8]) -> wasm.Request fails { Refusal } {
+priv fn request_of(text: [u8]) -> wasm.Request fails { Refusal } {
     if (try std.json.decode_bytes<Vec<str>>(text)) is .Ok(words) {
         if words.is_empty() { fail Refusal { error: "a call names an export" } }
         return .Call { export: words[0].clone(), args: words.slice(1, words.len()) }
@@ -138,7 +138,7 @@ fn request_of(text: [u8]) -> wasm.Request fails { Refusal } {
     }
 }
 
-fn run(module: [u8], request: [u8]) -> str fails { Refusal } {
+priv fn run(module: [u8], request: [u8]) -> str fails { Refusal } {
     let p = load(module)?
     let quiet = wasm.Unwatched {}
     let run = try { p.follow(request_of(request)?, wasm.Budget { steps: STEPS }, mut quiet)? } catch {
@@ -148,7 +148,7 @@ fn run(module: [u8], request: [u8]) -> str fails { Refusal } {
     std.json.encode(Answer { results: [v.text() for v in run.results], steps: run.totals.steps })
 }
 
-fn inspect(module: [u8], request: [u8]) -> str fails { Refusal } {
+priv fn inspect(module: [u8], request: [u8]) -> str fails { Refusal } {
     let p = load(module)?
     let wanted = request_of(request)?
     std.json.encode(try { p.inspect(wanted)? } catch {
@@ -157,7 +157,7 @@ fn inspect(module: [u8], request: [u8]) -> str fails { Refusal } {
     })
 }
 
-fn peek(module: [u8], request: [u8], first: u64) -> str fails { Refusal } {
+priv fn peek(module: [u8], request: [u8], first: u64) -> str fails { Refusal } {
     let p = load(module)?
     let observer = wasm.Observer.new(p, first, SCENES)
     let outcome = try p.follow(request_of(request)?, wasm.Budget { steps: first + SCENES }, mut observer)

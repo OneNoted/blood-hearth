@@ -1,6 +1,6 @@
 namespace hearth
 
-const VERSION: str = "0.10.0"
+priv const VERSION: str = "0.10.0"
 
 @derive(cli.Command)
 @cli.Command(name: "hearth", about: "Open, check, run and profile WebAssembly modules")
@@ -101,7 +101,7 @@ pub struct Refusal {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { launch(std.os.args()) }
 
-fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let command = try { cli.parse_versioned<Command>("hearth", "hearth $VERSION", args)? } catch {
         usage => return cli.report(usage),
     }

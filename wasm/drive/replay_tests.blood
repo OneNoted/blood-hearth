@@ -1,6 +1,6 @@
 namespace wasm
 
-const RECORDING: str = r#"[
+priv const RECORDING: str = r#"[
     ["call","y","-4"],["import","m","f","0xfffffffc","=>","-3"],["return","0xfffffffe"],
     ["call","x","4"],["import","m","f","4","=>","7"],["return","7"]
 ]"#

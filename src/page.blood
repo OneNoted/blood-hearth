@@ -1,6 +1,6 @@
 namespace hearth
 
-const PAGE: str = r###"<!doctype html>
+priv const PAGE: str = r###"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">

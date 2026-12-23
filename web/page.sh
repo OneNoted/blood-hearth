@@ -14,7 +14,7 @@ page() {
 case "${1:-html}" in
 html) page ;;
 blood)
-    printf 'namespace hearth\n\nconst PAGE: str = r###"'
+    printf 'namespace hearth\n\npriv const PAGE: str = r###"'
     page
     printf '"###\n'
     ;;

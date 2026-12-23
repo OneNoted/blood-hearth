@@ -1,11 +1,11 @@
 namespace hearth
 
-struct Case {
+priv struct Case {
     args: str
     expected: str
 }
 
-fn cases(text: str) -> Vec<Case> {
+priv fn cases(text: str) -> Vec<Case> {
     let found: Vec<Case> = []
     for block in text.split("$$ hearth ") {
         if block.is_empty() { continue }
