@@ -34,8 +34,9 @@ test "the page in the program is the page in web" {
     provide { std.sys.Host } {
         let page = std.sys.Fs.read_text("web/inspect.html")?
         let sheet = std.sys.Fs.read_text("web/inspect.css")?
+        let walk = std.sys.Fs.read_text("web/walk.js")?
         let script = std.sys.Fs.read_text("web/inspect.js")?
-        assert PAGE == page.replace("@@SHEET@@", "\n$sheet").replace("@@SCRIPT@@", "\n$script")
+        assert PAGE == page.replace("@@SHEET@@", "\n$sheet").replace("@@SCRIPT@@", "\n$walk$script")
     }
 }
 

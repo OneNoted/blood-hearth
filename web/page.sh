@@ -6,7 +6,7 @@ page() {
     awk '
     function paste(file,   line) { while ((getline line < file) > 0) print line; close(file) }
     /@@SHEET@@/ { sub(/@@SHEET@@.*/, ""); print; paste("inspect.css"); print "</style>"; next }
-    /@@SCRIPT@@/ { sub(/@@SCRIPT@@.*/, ""); print; paste("inspect.js"); print "</script>"; next }
+    /@@SCRIPT@@/ { sub(/@@SCRIPT@@.*/, ""); print; paste("walk.js"); paste("inspect.js"); print "</script>"; next }
     { print }
     ' inspect.html
 }

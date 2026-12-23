@@ -32,6 +32,7 @@ struct Offer {
 
 @derive(std.Json)
 struct Unchecked {
+    function: u32
     name: str
     at: u64
     why: str
@@ -106,7 +107,7 @@ fn describe(bytes: [u8]) -> str fails { Refusal } {
         size: bytes.len(), functions: m.functions.len(), instructions: p.instructions(),
         sections: [Part { name: s.name.clone(), at: s.at, size: s.body.len() } for s in m.sections],
         imports: [port(m, i) for i in m.imports], exports,
-        unchecked: [Unchecked { name: m.labels[g.function].clone(), at: g.at, why: g.why.clone() } for g in p.gaps],
+        unchecked: [Unchecked { function: g.function, name: m.labels[g.function].clone(), at: g.at, why: g.why.clone() } for g in p.gaps],
     })
 }
 

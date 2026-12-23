@@ -17,9 +17,9 @@ class Hearth {
 
     open(module) { return this.#ask("hearth_open", [module]) }
     disassemble(module, index) { return this.#ask("hearth_disasm", [module], [index]) }
-    run(module, name, args = []) { return this.#ask("hearth_run", [module, JSON.stringify([name, ...args.map(String)])]) }
-    inspect(module, name, args = []) { return this.#ask("hearth_inspect", [module, JSON.stringify([name, ...args.map(String)])]) }
-    replay(module, transcript) { return this.#ask("hearth_replay", [module, transcript]) }
+    run(module, request) { return this.#ask("hearth_run", [module, request]) }
+    inspect(module, request) { return this.#ask("hearth_inspect", [module, request]) }
+    peek(module, request, first) { return this.#ask("hearth_peek", [module, request], [first]) }
 
     #start() {
         this.#exports = new WebAssembly.Instance(this.#module, {}).exports
@@ -71,3 +71,5 @@ class Hearth {
 }
 
 export class Refusal extends Error {}
+
+export const callOf = (name, args = []) => JSON.stringify([name, ...args.map(String)])
