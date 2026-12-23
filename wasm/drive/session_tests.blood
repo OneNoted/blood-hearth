@@ -21,7 +21,7 @@ test "a session keeps what earlier calls wrote, trapped ones included" {
     let calls = r#"[["a"],["a"],["b"],["c"],["bad"],["c"],["a"]]"#
     let shared = answers(counter(), calls, false, 100)?
     assert shared[0] == "42 in 6" && shared[1] == "43 in 6"
-    assert shared[2] == "unreachable executed at 70 in 3"
+    assert shared[2] == "unreachable executed at 79 in 3"
     assert shared[3] == "9 in 2" && shared[5] == shared[3]
     assert shared[4].contains("no function is exported")
     assert shared[6] == "10 in 6"

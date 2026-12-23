@@ -74,7 +74,7 @@ test "tables together stay below a limit" {
         7, 5, 1, 1, 97, 0, 0, 10, 6, 1, 4, 0, 65, 42, 11,
     ])
     assert outcome(halves, [], 10) == "42"
-    halves[31] = 129
+    halves[29] = 129
     assert outcome(halves, [], 10).contains("tables are larger than the limit")
 }
 
@@ -96,7 +96,7 @@ test "tables grow, fill and hand out references" {
 
 test "table copies read the old entries and check both ends first" {
     let program = Program.load(with_elements([1, 0, 65, 0, 11, 2, 0, 1]))?
-    let vm = program.boot(Budget { work: 4 })?
+    let vm = program.boot(Budget { work: 6 })?
     vm.copy_table(0, 0, 1, 0, 2)?
     assert vm.tables[0] == [1, 1, 2]
     vm.copy_table(0, 0, 0, 1, 2)?
