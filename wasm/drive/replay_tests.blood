@@ -41,7 +41,7 @@ test "the first difference is reported with its row" {
         (r#""=>","7""#, r#""=>","4294967296""#, "row 5: 4294967296 does not fit in i32"),
         (r#"["return","7"]"#, r#"["return","7"],["return"]"#, "row 7: expected a call"),
         (r#"["call","x""#, r#"["call","z""#, "row 4: no function is exported"),
-        (r#""x","4""#, r#""x""#, "row 4: expected 1 arguments (i32)"),
+        (r#""x","4""#, r#""x""#, "row 4: expected arguments (i32)"),
     ] {
         let found = mismatch(sensor(), RECORDING.replace(from, to))
         assert found.contains(why)

@@ -52,7 +52,7 @@ pub fn Instance.crash(vm: Instance, p: Program, trap: Trap) -> Crash {
 pub fn Program.arguments(p: Program, function: u32, words: [str]) -> Vec<u64> fails { BadValue } {
     let params = p.module.signature(function).params.view_of()
     if words.len() != params.len() {
-        fail BadValue { why: "expected ${params.len()} arguments ${type_list(params)}, got ${words.len()}" }
+        fail BadValue { why: "expected arguments ${type_list(params)}, got ${words.len()}" }
     }
     let args: Vec<u64> = []
     for i in 0..params.len() { args.push(Value.parse(words[i], params[i])?.bits) }
@@ -60,7 +60,11 @@ pub fn Program.arguments(p: Program, function: u32, words: [str]) -> Vec<u64> fa
 }
 
 pub fn Program.find(p: Program, name: str) -> u32 fails { BadValue } {
-    p.module.exported(name) ?? fail BadValue { why: "no function is exported as \"$name\"" }
+    if p.module.exported(name) is .Some(function) { return function }
+    let names = [e.name.clone() for e in p.module.exports if e.item is .Func(_)]
+    if names.is_empty() { fail BadValue { why: "the module exports no functions" } }
+    let shown = std.text.join(names.slice(0, std.num.min(8, names.len())), ", ")
+    fail BadValue { why: "no function is exported as \"$name\", only $shown" }
 }
 
 pub fn Program.values(p: Program, function: u32, bits: [u64]) -> Vec<Value> {

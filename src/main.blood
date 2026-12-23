@@ -99,7 +99,7 @@ pub struct Refusal { pub why: str }
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { launch(std.os.args()) }
 
 fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let command = try { cli.parse_versioned<Command>("hearth", VERSION, args)? } catch {
+    let command = try { cli.parse_versioned<Command>("hearth", "hearth $VERSION", args)? } catch {
         usage => return cli.report(usage),
     }
     try {

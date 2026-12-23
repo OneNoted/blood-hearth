@@ -2,14 +2,14 @@ namespace wasm
 
 @derive(Copy)
 priv struct Tape {
-    events: view Transcript
+    script: view Transcript
     next: u64 = 0
     imports: u64 = 0
 }
 
 pub fn Program.replay<W: Watch>(p: Program, t: Transcript, budget: Budget, mut watch: W) -> Run fails { Mismatch, Crash } {
     let vm = try { Instance.new(p, budget)? } catch { trap => fail Crash { trap, trace: [], steps: 0 } }
-    let tape = Tape { events: t }
+    let tape = Tape { script: t }
     let spans: Vec<Interval> = []
     let calls: u64 = 0
     if p.module.start is .Some(start) {
@@ -49,8 +49,8 @@ priv fn Tape.answer(mut t: Tape, p: Program, mut vm: Instance, host: u32, at: u6
     let row = t.next + 1
     let label = p.module.labels[host]
     let sig = p.module.signature(host)
-    if t.next == t.events.events.len() { fail Mismatch { row, at, why: "$label is called, but the transcript ends" } }
-    let .Import { module, field, args, results } = t.events.events[t.next] else {
+    if t.next == t.script.events.len() { fail Mismatch { row, at, why: "$label is called, but the transcript ends" } }
+    let .Import { module, field, args, results } = t.script.events[t.next] else {
         fail Mismatch { row, at, why: "$label is called, but the transcript has no import here" }
     }
     if p.routines[host] is .Host(import) && (p.module.imports[import].module != module || p.module.imports[import].field != field) {
@@ -69,9 +69,9 @@ priv fn Tape.transfer(mut t: Tape, mut vm: Instance, at: u64) fails { Mismatch }
     let wrote = false
     let end = first
     let size: u64 = 0
-    while end < t.events.events.len() {
+    while end < t.script.events.len() {
         let row = end + 1
-        match t.events.events[end] {
+        match t.script.events[end] {
             .ExpectBytes(patch) => {
                 if wrote { fail Mismatch { row, at, why: "check memory before writing it" } }
                 reachable(vm, patch, row, at, mut size)?
@@ -90,7 +90,7 @@ priv fn Tape.transfer(mut t: Tape, mut vm: Instance, at: u64) fails { Mismatch }
         end += 1
     }
     for i in first..end {
-        if t.events.events[i] is .WriteBytes(patch) {
+        if t.script.events[i] is .WriteBytes(patch) {
             vm.memory.copy_from_slice(patch.address, patch.bytes, 0, patch.bytes.len())
         }
     }
@@ -107,8 +107,8 @@ priv fn reachable(vm: Instance, patch: Patch, row: u64, at: u64, mut size: u64) 
 
 priv fn Tape.check_return(mut t: Tape, p: Program, function: u32, found: [u64]) fails { Mismatch } {
     let row = t.next + 1
-    if t.next == t.events.events.len() { fail Mismatch { row, at: 0, why: "expected a return, but the transcript ends" } }
-    let .Return { results } = t.events.events[t.next] else { fail Mismatch { row, at: 0, why: "expected a return" } }
+    if t.next == t.script.events.len() { fail Mismatch { row, at: 0, why: "expected a return, but the transcript ends" } }
+    let .Return { results } = t.script.events[t.next] else { fail Mismatch { row, at: 0, why: "expected a return" } }
     compare(results, p.module.signature(function).results, found, "result", row, 0)?
     t.next += 1
 }

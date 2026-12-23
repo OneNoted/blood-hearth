@@ -22,7 +22,7 @@ test "calls leave the caller's operands and locals alone" {
         15, 0, 65, 7, 32, 0, 16, 0, 32, 0, 106, 106, 1, 1, 1, 11,
     ])
     assert outcome(bytes, ["20"], 100) == "48"
-    assert outcome(bytes, [], 100) == "expected 1 arguments (i32), got 0"
+    assert outcome(bytes, [], 100) == "expected arguments (i32), got 0"
 }
 
 test "several results come back in order" {

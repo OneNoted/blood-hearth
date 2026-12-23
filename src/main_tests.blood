@@ -62,3 +62,7 @@ test "a module can come from standard input and a report go to a file" {
         assert std.sys.Fs.read_text("out.html")?.starts_with("<!doctype html>")
     }
 }
+
+test "the program and its package name the same version" {
+    provide { std.sys.Host } { assert std.sys.Fs.read_text("package.blood")?.contains("version: \"$VERSION\"") }
+}

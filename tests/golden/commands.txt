@@ -67,13 +67,13 @@ $ hearth run examples/level.wasm measure 3 12 9
 $ hearth run examples/faders.wasm mix 2 30000 -10000
 20000
 $ hearth run examples/scale.wasm fahrenheit
-hearth: expected 1 arguments (i32), got 0
+hearth: expected arguments (i32), got 0
 [1]
 $ hearth run examples/scale.wasm fahrenheit warm
 hearth: expected i32, got "warm"
 [1]
 $ hearth run examples/scale.wasm celsius 1
-hearth: no function is exported as "celsius"
+hearth: no function is exported as "celsius", only fahrenheit, distance
 [1]
 $ hearth run examples/logger.wasm interrupt 5
 hearth: unreachable executed after 36 steps
