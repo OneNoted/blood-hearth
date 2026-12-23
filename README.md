@@ -1,114 +1,101 @@
 # Hearth
 
-A WebAssembly workbench written in Blood. Open a binary, find the instructions that produced an exported value and read their exact file offsets.
+Step through a WebAssembly file: a `.wasm` debugger, profiler and disassembler for the browser and the command line.
 
-## First look
+[Try it live](https://onenoted.github.io/blood-hearth/) | [Docs](docs/commands.md) | [Releases](https://github.com/OneNoted/blood-hearth/releases) | [![CI](https://github.com/OneNoted/blood-hearth/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-hearth/actions/workflows/ci.yml)
 
-Install [Blood](https://blood-lang.org) and run these commands. The sample binaries are included alongside their [source](examples/scale.wat).
+[![Hearth paused at an i32.add: the chart of all calls above, then the instruction, the code around it, the stack and the locals](docs/hearth.webp)](https://onenoted.github.io/blood-hearth/)
+
+## What you can do with it
+
+- **Walk a run in the browser, forwards and back.** Drop a `.wasm` file on [the page](https://onenoted.github.io/blood-hearth/), call an export and see the stack and the locals at every instruction. Nothing is uploaded.
+- **Find out why a module trapped.** `hearth run` names each open call with its byte and instruction. [See one stop](https://onenoted.github.io/blood-hearth/#logger).
+- **Count work instead of time.** `hearth profile` counts instructions per function. The numbers are the same on every machine, so a test can compare them.
+- **Run a module without its host.** `hearth replay` answers imported functions from [a recording](docs/recordings.md) and checks every argument and byte. [Play one back](https://onenoted.github.io/blood-hearth/#recorder).
+- **Hand somebody a run.** `hearth report` writes the call chart, the disassembly and every step into one HTML file that works offline.
+- **Read a file without running it.** `hearth sections`, `imports`, `exports` and `disasm` show what is inside, down to the byte.
+
+## Install
+
+Open [the page](https://onenoted.github.io/blood-hearth/), there is nothing to install.
+
+For the command line, download `hearth-linux-x86_64.tar.gz`, `hearth-linux-arm64.tar.gz` or `hearth-macos-arm64.tar.gz` from the [latest release](https://github.com/OneNoted/blood-hearth/releases/latest) and unpack it:
 
 ```sh
+tar -xzf hearth-linux-x86_64.tar.gz
+hearth/hearth --help
+```
+
+Or build it with [Blood](https://blood-lang.org) and Clang:
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-hearth
+cd blood-hearth
 mkdir -p build
 blood build -o build/hearth
-build/hearth exports examples/scale.wasm
-build/hearth disasm examples/scale.wasm
 ```
 
-The first command after the build reports these exports.
+## A first session
 
-```text
-func 0 "fahrenheit" (i32) -> (i32) @59
-func 1 "distance" (i32, i32) -> (i32) @73
+`examples/chimes.wasm` counts the ways to fill a bar with a bell, a wood block and a drum if no instrument plays twice in a row.
+
+```console
+$ build/hearth run examples/chimes.wasm phrases 11
+37
+$ build/hearth profile examples/chimes.wasm phrases 11
+3916 steps, depth 5, 367 of 1545 instructions visited
+
+       own     total     calls  function
+      3023      7014        52  chimes.bell (i32) -> (i32)
+       737      2829        24  chimes.wood (i32) -> (i32)
+       137      3916         1  phrases (i32) -> (i32)
+        14        14         1  __blood_export_enter (i32, i32, i64) -> ()
+         5         5         1  __blood_export_leave (i32) -> ()
+$ build/hearth report -o build/chimes.html examples/chimes.wasm phrases 11
 ```
 
-Start at byte 73. The function takes its second argument and calls function 0, then does the same for its first argument. At byte 81 it subtracts the two results. Look at byte 66 to see where each conversion rounds toward zero.
+`examples/logger.wasm` divides by zero when it has no samples yet:
 
-## Explore a call tree
-
-```sh
-build/hearth report -o build/chimes.html examples/chimes.wasm phrases 11
-build/hearth report -o build/scan.html --replay examples/recorder.json examples/recorder.wasm
+```console
+$ build/hearth trace --lines 3 examples/logger.wasm mean
+0  boot  @181  call 1  []
+1  stamp  @168  i32.const 0  []
+2  stamp  @170  i32.const 0  [0]
+hearth: division by zero after 25 steps
+  in mean @304  i32.div_s
 ```
 
-Open `build/chimes.html` locally. The [Chimes guest](examples/chimes/src/instruments.blood) counts all the ways to fill eleven beats with three instruments. Its WebAssembly runs inside Hearth. Select a colored bar to see its instructions, zoom to a call and step with the arrow keys.
+## How it works
 
-The second command builds a device example. Each page works offline as a single file. `mise run web` builds the same workbench as a page in `build/web` that opens a `.wasm` file you drop on it. [Make a report from another guest](docs/releases/v0.9.0.md) or inspect its raw recording with **Save JSON**.
+Hearth has its own reader, validator and interpreter and uses no browser engine. The validator turns each branch into a jump with a fixed target, so the interpreter is one flat loop. To go back in a run, it runs the call again up to the step you ask for.
 
-## Replay a device recording
+If you want to read Blood, start with the engine. Its package has no capabilities, which means the compiler refuses any input or output in it, and a module from outside gets an error value, not a crash. A run is observed through a trait, `Watch`: a plain run, a profile, a trace and a recording are compiled into separate copies of the same loop, and the plain one pays nothing for the rest.
 
-```sh
-build/hearth replay examples/recorder.wasm examples/recorder.json
-```
+| Folder | What is in it |
+| --- | --- |
+| [wasm/](wasm) | The engine: `read`, `code`, `check`, `run`, `watch`, `drive` |
+| [src/](src) | The command line |
+| [web/](web) | The browser library and the report page |
+| [site/](site) | The web page, built by `mise run site` |
+| [examples/](examples) | Modules in WebAssembly text, C and Blood, [explained here](docs/examples.md) |
+| [tests/](tests) | Expected output, and scripts that compare Hearth with V8 |
 
-A [four-channel recorder](examples/recorder.c) reads six blocks of sensor data. The transcript supplies the ADC samples and clock readings. Hearth checks every device call, the exact 16 bytes of each transmitted packet and each return value. The third block has the highest peak so far, but the channel is still waiting for a quiet reading. [Record another run or change a packet](docs/releases/v0.7.0.md) to see where verification stops.
+`blood test` runs the tests. One compares 9,754 results of 136 numeric instructions with those of V8, two others feed the engine 8,000 damaged or random modules. `mise run oracle` runs random modules in both engines, and needs Node and [wasm-tools](https://github.com/bytecodealliance/wasm-tools).
 
-## Find hot instructions
+## Limits
 
-```sh
-build/hearth profile examples/interchange.wasm cycle 6 4
-build/hearth profile --replay examples/recorder.json examples/recorder.wasm
-```
+- SIMD instructions are listed but not run. `check` names the functions that use them, and the others still work. Blood uses SIMD by default, so build a module with `BLOOD_CPU=-mno-simd128` to run all of it here.
+- There is no WASI. A call to the host stops the run unless a recording answers it.
+- Threads, exceptions, tail calls, garbage collected types, 64-bit memory, several memories and imported globals are not supported.
+- The browser and reports show the first 262,144 instructions of a run.
+- Function names are read from the file. Source lines are not.
+- Blood is pre-alpha, and a new compiler can break the build.
 
-The first command counts three calls of a recursive function, add `--json` to see them at byte 117 and every instruction that ran. The second runs the recorder against six sample blocks and checks every reply. It visits 123 of the 131 instructions. [Read the profile](docs/releases/v0.8.0.md) to follow the calls, inspect skipped instructions and compare the work done on each block.
+## More
 
-## See the answer change
-
-```sh
-build/hearth check examples/scale.wasm
-build/hearth run examples/scale.wasm fahrenheit -40
-build/hearth trace examples/scale.wasm distance -1 1
-build/hearth session --fresh examples/scale.wasm examples/scale.json
-```
-
-The first conversion returns -40. The second call takes 22 steps, visits both routines and returns 2. Look at the operands before the subtraction at byte 81. The last command prints one JSON record per request, including an out-of-range input and the successful call after it. [The execution guide](docs/releases/v0.2.0.md) covers the register display, arguments and budgets.
-
-## Play through an effects table
-
-```sh
-build/hearth session examples/patchbay.wasm examples/patchbay.json
-build/hearth trace examples/faders.wasm mix 2 30000 -10000
-```
-
-[Rewire a live patchbay](docs/releases/v0.6.0.md) and follow a C function pointer from linear memory to a stereo mixer. The trace shows why the second command produces 20000.
-
-## Share memory between calls
-
-```sh
-build/hearth session examples/logger.wasm examples/logger.json
-```
-
-The logger keeps four signed sensor readings. A simulated interrupt traps halfway through the session. The next call reads the sample written just before the trap. [Follow the logger](docs/releases/v0.5.0.md) to compare a shared session with isolated calls and inspect its startup routine.
-
-## Follow control flow
-
-```sh
-build/hearth run examples/interchange.wasm count 8 12 0 60
-build/hearth trace examples/interchange.wasm load 3
-```
-
-Two routes leave the interchange every eight and twelve minutes. The first command counts 563 seats and three simultaneous departures in one hour. Follow the [interchange exercise](docs/releases/v0.3.0.md) to see how it combines recursion, loops, a branch table and functions that return multiple values.
-
-## Check a compiler
-
-Run `build/hearth run examples/level.wasm measure 3 12 9` to execute a sensor sampler compiled by Clang. It returns 102. Use `trace` in place of `run` to see the memory reads and writes.
-
-## Trace the binary layout
-
-```sh
-build/hearth sections examples/scale.wasm
-build/hearth imports examples/ports.wasm
-build/hearth exports examples/ports.wasm
-```
-
-The section table separates each section's starting offset from its payload offset and length. Custom sections keep their names. The second fixture needs a read function, memory, a jump table and a mutable clock. Its first export forwards the host's read function. The second has a body in the file.
-
-## Coverage
-
-Hearth reads version 1 core modules with one memory. It validates and runs integers, floats, references, multiple results, bulk memory and table operations. SIMD instructions are listed but not run: `check` names the functions that use them, and the others still run. An imported function stops a call unless a transcript answers it.
-
-A module may have 32 MiB and a function 50,000 locals. A run gets 100 million instructions, which `--steps` changes, 1,024 pages of memory and 16,384 nested calls. A report holds 262,144 instructions.
-
-## Independent checks
-
-`mise run test` compares 9,754 results of 136 numeric instructions with those of V8, kept in [tests/golden](tests/golden/numeric.json). With Node.js and [wasm-tools](https://github.com/bytecodealliance/wasm-tools) on the path, `mise run oracle` runs the exports of 300 random modules in both engines and compares their verdict on 1,200 damaged ones.
-
-To rebuild the fixtures, run `wasm-tools parse examples/scale.wat -o examples/scale.wasm` and repeat for the others. See [the binary format](https://www.w3.org/TR/wasm-core-1/#binary-format%E2%91%A0) for the encoding.
+- [Commands](docs/commands.md), [profiles and reports](docs/profiles.md), [recordings](docs/recordings.md), [examples](docs/examples.md), [the engine as a library](docs/library.md)
+- [Kestrel](https://github.com/OneNoted/blood-kestrel) assembles, links and simulates RISC-V firmware, if you like to see a machine at work.
+- [Spruce](https://github.com/OneNoted/blood-spruce) is a scripting language with its own bytecode and a debugger that steps backwards.
+- [All programs in this collection](https://github.com/OneNoted/blood-transfusions-boogaloo)
