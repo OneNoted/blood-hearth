@@ -68,7 +68,7 @@ button, select, .file { cursor: pointer }
 .expression { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 19px; min-width: 0 }
 .expression select { font-size: 17px; font-weight: 620; max-width: min(100%, 22ch); text-overflow: ellipsis }
 #args { display: flex; flex-wrap: wrap; gap: 6px }
-#args input { width: 7ch; font-size: 17px; font-weight: 560; text-align: right; background: var(--well); padding-inline: 8px }
+#args input { max-width: 100%; font-size: 17px; font-weight: 560; text-align: right; background: var(--well); padding-inline: 8px }
 #answer { font-weight: 680; color: var(--gold); overflow-wrap: anywhere; min-width: 5ch }
 #answer.failed { color: #ffb796; font-size: 16px }
 #about { margin-top: 10px; font-size: 14px; color: var(--gold) }
@@ -189,9 +189,8 @@ footer a { color: #fff }
     .pick span, .speed span, .zoom { display: none }
     .pick select { width: 100% }
     .file { flex: none }
-    .expression select { flex: 1 1 6em; width: 6em }
+    .expression select { flex: 1 1 6.8em; width: 6.8em; padding-inline: 8px 2px; font-size: 16px }
     .expression #run { font-size: 17px }
-    #args input { width: 6ch }
     .transport { gap: 10px }
     .transport button { padding-inline: 6px; font-size: 14px }
     .buttons { gap: 4px }

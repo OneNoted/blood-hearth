@@ -5,8 +5,8 @@ import { Listing, Scenes, node, showInstruction, showLocals, showNothing, showSt
 const EXAMPLES = {
     chimes: { file: "chimes", name: "phrases", args: [11], at: 1489 },
     scale: { file: "scale", name: "distance", args: [-1, 1], at: 4 },
-    interchange: { file: "interchange", name: "count", args: [8, 12, 0, 60], at: 27 },
-    faders: { file: "faders", name: "mix", args: [2, 30000, -10000], at: 14 },
+    interchange: { file: "interchange", name: "count", args: [8, 12, 0, 60], at: 33 },
+    faders: { file: "faders", name: "mix", args: [2, 30000, -10000], at: 8 },
     logger: { file: "logger", name: "mean", args: [] },
     recorder: { file: "recorder", recording: "recorder.json", at: 90 },
 }
@@ -131,6 +131,9 @@ function fields(values = []) {
     byId("args").replaceChildren(...(chosen?.params ?? []).map((type, i) => {
         const input = document.createElement("input")
         input.value = values[i] ?? (type.endsWith("ref") ? "null" : GUESSES[i] ?? "0")
+        const fit = () => { input.style.width = `${Math.min(24, Math.max(5, input.value.length + 2.5))}ch` }
+        input.oninput = fit
+        fit()
         input.ariaLabel = `Argument ${i + 1}, ${type}`
         input.title = type
         input.autocomplete = "off"
