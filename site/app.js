@@ -179,7 +179,7 @@ async function follow(request, at) {
 function outcome({ results, profile: { summary: { calls, imports, steps } } }) {
     if (results.length) return `= ${results.join(", ")}`
     if (calls > 1 || imports) return `${number(calls)} calls and ${number(imports)} device answers match`
-    return `ran ${number(steps)} instructions`
+    return `ran ${number(steps)} ${steps === 1 ? "instruction" : "instructions"}`
 }
 
 function cost(walk) {
