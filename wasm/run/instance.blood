@@ -85,7 +85,7 @@ priv fn Instance.initial(vm: Instance, init: Init) -> u64 {
     match init {
         .Bits(bits) => bits,
         .Global(global) => vm.globals[global],
-        .Func(function) => function.to_u64(),
+        .Func(function) => reference(function),
         .Null => NULL,
     }
 }

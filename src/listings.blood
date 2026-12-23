@@ -1,0 +1,89 @@
+namespace hearth
+
+fn quoted(text: str) -> str { std.json.encode(text) }
+
+fn sections_text(m: wasm.Module) -> str {
+    let out = "offset  payload  size  section\n"
+    for s in m.sections {
+        let name = if s.kind is .Custom { "custom ${quoted(s.name)}" } else { s.name.clone() }
+        out.push("${s.at}  ${s.body.start}  ${s.body.len()}  $name\n")
+    }
+    out
+}
+
+fn item_text(m: wasm.Module, item: wasm.Item) -> str {
+    match item {
+        .Func(i) => m.signature(i).text(),
+        .Table(i) => "${m.tables[i].element.name()} ${m.tables[i].limits.text()}",
+        .Memory(i) => m.memories[i].limits.text(),
+        .Global(i) => "${if m.globals[i].mutable { "mut " } else { "" }}${m.globals[i].type_.name()}",
+    }
+}
+
+fn item_name(item: wasm.Item) -> str {
+    match item {
+        .Func(i) => "func $i",
+        .Table(i) => "table $i",
+        .Memory(i) => "memory $i",
+        .Global(i) => "global $i",
+    }
+}
+
+fn imports_text(m: wasm.Module) -> str {
+    let lines = [
+        "${item_name(i.item)} ${quoted(i.module)}.${quoted(i.field)} ${item_text(m, i.item)}\n" for i in m.imports
+    ]
+    std.text.join(lines, "")
+}
+
+fn exports_text(m: wasm.Module) -> str {
+    let out = ""
+    for e in m.exports {
+        out.push("${item_name(e.item)} ${quoted(e.name)} ${item_text(m, e.item)}")
+        if e.item is .Func(i) {
+            out.push(match m.functions[i].body {
+                .Some(body) => " @${body.code.start}",
+                .None => " imported",
+            })
+        }
+        out.push("\n")
+    }
+    out
+}
+
+fn disassembly(m: wasm.Module, only: Option<str>) -> str fails { Refusal } {
+    let out = std.bytes.Bytes.new()
+    let found = false
+    for i in 0..m.functions.len() {
+        let .Some(body) = m.functions[i].body else { continue }
+        if only is .Some(name) && name != m.labels[i] && name != std.text.show(i) { continue }
+        found = true
+        out.push_str("func $i ${m.labels[i]} ${m.signature(i.to_u32()).text()}\n")
+        let code = try { wasm.Body.decode(m.bytes, body.code)? } catch { problem => {
+            out.push_str("  ${problem.text()}\n")
+            continue
+        } }
+        for pc in 0..code.instrs.len() { out.push_str("  ${code.offsets[pc]}  ${code.text(pc)}\n") }
+    }
+    if only is .Some(name) && !found { fail Refusal { why: "no function with a body is called $name" } }
+    out.into_str() ?? ""
+}
+
+fn check_text(p: wasm.Program) -> str {
+    let out = "checked ${p.codes.len()} functions, ${p.instructions()} instructions\n"
+    for gap in p.gaps { out.push("not checked: ${p.module.labels[gap.function]}, byte ${gap.at}: ${gap.why}\n") }
+    out
+}
+
+fn profile_text(p: wasm.Profile) -> str {
+    let out = "${p.summary.steps} steps, depth ${p.depth}, ${p.visited} of ${p.instructions} instructions visited\n\n"
+    out.push("       own     total     calls  function\n")
+    let ran = [i for i in 0..p.functions.len() if p.functions[i].calls > 0]
+    ran.sort_by { a, b => p.functions[b].own.cmp(p.functions[a].own) }
+    for i in ran {
+        let f = p.functions[i]
+        for n in [f.own, f.total, f.calls] { std.text.push_u64_pad_start(mut out, n, 10, std.text.Char(' ')) }
+        out.push("  ${f.name} ${f.signature}\n")
+    }
+    out
+}

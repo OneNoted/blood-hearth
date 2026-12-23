@@ -1,92 +1,120 @@
 namespace hearth
 
-fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("$line\n")?
-}
+const MAX_INPUT: u64 = 67_108_864
 
-fn argument(text: str, kind: Kind) -> u64 fails { Issue } {
-    let bad = Issue { at: 0, why: "expected a ${kind_name(kind)} integer" }
-    if text.len() == 0 { fail bad }
-    let negative = text.byte(0) == '-'
-    let pos = 0u64
-    if negative || text.byte(0) == '+' { pos += 1 }
-    let base = 10u64
-    if pos + 2 <= text.len() && text.byte(pos) == '0' && (text.byte(pos+1) == 'x' || text.byte(pos+1) == 'X') {
-        pos += 2
-        base = 16
-    }
-    if pos == text.len() { fail bad }
-    let width = if kind == Kind.I32 { 32u64 } else { 64u64 }
-    let maximum = if negative { 1u64 << (width-1) } else { mask(width) }
-    let value = 0u64
-    while pos < text.len() {
-        let c = text.byte(pos)
-        pos += 1
-        let digit = 0u64
-        if c >= '0' && c <= '9' { digit = (c - '0').to_u64() }
-        else if c >= 'a' && c <= 'f' { digit = 10 + (c - 'a').to_u64() }
-        else if c >= 'A' && c <= 'F' { digit = 10 + (c - 'A').to_u64() }
-        else { fail bad }
-        if digit >= base { fail bad }
-        if value > (maximum - digit) / base { fail Issue { at: 0, why: "integer outside ${kind_name(kind)} range" } }
-        value = value * base + digit
-    }
-    if negative { return 0u64.wrapping_sub(value) & mask(width) }
-    value
-}
-
-fn result_text(kinds: Vec<Kind>, values: Vec<u64>) -> str {
-    if values.len() == 0 { return "()" }
-    let out = ""
-    for i in 0u64..values.len() {
-        if i > 0 { out.push(" ") }
-        let width = if kinds[i] == Kind.I32 { 32u64 } else { 64u64 }
-        out.push("${signed_number(values[i], width)}")
-    }
-    out
-}
-
-fn trace_line(program: Program, vm: Machine) -> str {
-    let frame = vm.frames[vm.frames.len() - 1]
-    let body = procedure_at(program, frame.index)
-    let op = body.ops[frame.pc]
-    let out = "${vm.steps}  depth=${vm.frames.len()} func=${frame.index} @${op.at}  ${op_text(op)}  ["
-    let pos = frame.base + body.locals.len()
-    if vm.stack.len() > pos + 8 {
-        out.push("... ")
-        pos = vm.stack.len() - 8
-    }
-    for i in pos..vm.stack.len() {
-        if i != pos { out.push(" ") }
-        out.push("${vm.stack[i]}")
-    }
-    out.push("]")
-    out
-}
-
-fn arguments(sig: Signature, inputs: Vec<str>) -> Vec<u64> fails { Issue } {
-    if inputs.len() != sig.params.len() {
-        fail Issue { at: 0, why: "expected ${sig.params.len()} arguments, got ${inputs.len()}" }
-    }
-    let args: Vec<u64> = []
-    for i in 0u64..inputs.len() { args.push(argument(inputs[i], sig.params[i])?) }
-    args
-}
-
-fn drive(program: Program, mut vm: Machine, trace: bool) needs { std.sys.Stdio } fails { Issue, std.sys.IoError } {
-    while vm.frames.len() > 0 {
-        if trace && vm.steps < 2048 { say(trace_line(program, vm))? }
-        if trace && vm.steps == 2048 { say("trace truncated after 2048 instructions")? }
-        step(program, mut vm, 1000000)?
+fn carry_out(command: Command) needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    match command {
+        .Sections { module } => say(sections_text(parse(module)?))?,
+        .Imports { module } => say(imports_text(parse(module)?))?,
+        .Exports { module } => say(exports_text(parse(module)?))?,
+        .Disasm { module, function } => say(disassembly(parse(module)?, function)?)?,
+        .Check { module } => {
+            let program = load(module)?
+            say(check_text(program))?
+            if !program.gaps.is_empty() { fail Refusal { why: "${program.gaps.len()} functions were not checked" } }
+        },
+        .Run { module, export, args, steps } => {
+            let program = load(module)?
+            let quiet = wasm.Unwatched {}
+            let run = call(program, export, args, steps, mut quiet)?
+            say("${wasm.text_of(run.results)}\n")?
+        },
+        .Trace { module, export, args, steps, from, lines } => trace(load(module)?, export, args, steps, from, lines)?,
+        .Session { module, calls, fresh, steps } => {
+            let program = load(module)?
+            let rows = try { wasm.parse_rows(text_file(calls)?)? } catch {
+                wasm.BadValue { why } => fail Refusal { why: "$calls: $why" },
+                other => fail other,
+            }
+            let lines = try { program.session(rows, fresh, wasm.Budget { steps })? } catch {
+                crash => fail Refusal { why: crash.text(program) },
+            }
+            for line in lines { say("$line\n")? }
+        },
+        .Replay { module, transcript, steps } => {
+            let program = load(module)?
+            let quiet = wasm.Unwatched {}
+            let run = replay(program, transcript, steps, mut quiet)?
+            say("verified ${run.totals.calls} calls, ${run.totals.imports} imports, ${run.totals.steps} instructions\n")?
+        },
+        .Profile { module, export, args, replay: transcript, json, steps } => {
+            let program = load(module)?
+            let meter = wasm.Meter.new(program)
+            let run = perform(program, export, args, transcript, steps, mut meter)?
+            let profile = wasm.Profile.new(program, run, meter) ?? fail too_large()
+            say(if json { "${std.json.encode(profile)}\n" } else { profile_text(profile) })?
+        },
+        .Report { module, export, args, replay: transcript, output } => {
+            let program = load(module)?
+            let recorder = wasm.Recorder.new(program)
+            let run = perform(program, export, args, transcript, wasm.MAX_RECORDED_STEPS, mut recorder)?
+            let page = report_page(wasm.Inspection.new(program, run, move recorder) ?? fail too_large())
+            if output is .Some(path) { std.sys.Fs.write_atomic(path, page)? } else { say(page)? }
+        },
     }
 }
 
-fn execute(program: Program, name: str, inputs: Vec<str>, trace: bool) needs { std.sys.Stdio } fails { Issue, std.sys.IoError } {
-    let sig = signature(program.image, exported(program, name)?)
-    let args = arguments(sig, inputs)?
-    let vm = instantiate(program)?
-    drive(program, mut vm, trace)?
-    begin_export(program, mut vm, name, args)?
-    drive(program, mut vm, trace)?
-    say(result_text(sig.results, vm.stack))?
+fn say(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(text)? }
+
+fn too_large() -> Refusal { Refusal { why: "the module is too large for a profile" } }
+
+fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if path == "-" { std.sys.Stdio.read_all_bytes(MAX_INPUT)?.into_vec() } else { std.sys.Fs.read(path)? }
+}
+
+fn text_file(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    read_file(path)?.into_str() ?? fail Refusal { why: "$path: not UTF-8 text" }
+}
+
+fn parse(path: str) -> wasm.Module needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let bytes = read_file(path)?
+    try { wasm.Module.parse(move bytes)? } catch { problem => fail Refusal { why: "$path: ${problem.text()}" } }
+}
+
+fn load(path: str) -> wasm.Program needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let bytes = read_file(path)?
+    try { wasm.Program.load(move bytes)? } catch { problem => fail Refusal { why: "$path: ${problem.text()}" } }
+}
+
+fn call<W: wasm.Watch>(p: wasm.Program, export: str, args: Vec<str>, steps: u64, mut watch: W) -> wasm.Run fails { Refusal } {
+    try { p.run(export, args, wasm.Budget { steps }, mut watch)? } catch {
+        wasm.BadValue { why } => fail Refusal { why },
+        crash => fail Refusal { why: crash.text(p) },
+    }
+}
+
+fn replay<W: wasm.Watch>(
+    p: wasm.Program, path: str, steps: u64, mut watch: W,
+) -> wasm.Run needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let text = text_file(path)?
+    try { p.replay(wasm.Transcript.parse(text)?, wasm.Budget { steps }, mut watch)? } catch {
+        wasm.BadValue { why } => fail Refusal { why: "$path: $why" },
+        wasm.Crash { trap, trace, steps: after } => fail Refusal { why: wasm.Crash { trap, trace, steps: after }.text(p) },
+        mismatch => fail Refusal { why: "$path: ${mismatch.text()}" },
+    }
+}
+
+fn perform<W: wasm.Watch>(
+    p: wasm.Program, export: Option<str>, args: Vec<str>, transcript: Option<str>, steps: u64, mut watch: W,
+) -> wasm.Run needs { std.sys.Fs, std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    match (transcript, export) {
+        (.Some(path), .None) => replay(p, path, steps, mut watch)?,
+        (.None, .Some(name)) => call(p, name, args, steps, mut watch)?,
+        _ => fail Refusal { why: "name an exported function or a transcript with --replay, not both" },
+    }
+}
+
+fn trace(
+    p: wasm.Program, export: str, args: Vec<str>, steps: u64, from: u64, lines: u64,
+) needs { std.sys.Stdio } fails { Refusal, std.sys.IoError } {
+    let tracer = wasm.Tracer.new(p, from, lines)
+    let outcome = try call(p, export, args, steps, mut tracer)
+    std.sys.Stdio.write_out(tracer.text)?
+    match outcome {
+        .Ok(run) => {
+            if run.totals.steps > from + lines { say("... ${run.totals.steps} steps in all\n")? }
+            say("${wasm.text_of(run.results)}\n")?
+        },
+        .Err(refusal) => fail Refusal { why: refusal.why.clone() },
+    }
 }

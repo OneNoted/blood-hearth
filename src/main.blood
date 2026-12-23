@@ -1,66 +1,133 @@
 namespace hearth
 
-fn usage() -> str {
-    "Hearth | WebAssembly workbench\n  sections FILE    show binary section offsets and sizes\n  exports FILE     list exported functions and signatures\n  imports FILE     inspect the external requirements\n  disasm FILE      list instructions with byte offsets\n  check FILE       verify supported integer functions\n  run FILE FN [ARGS...]    print signed decimal results\n  trace FILE FN [ARGS...]  show each step and operand stack\n  cases FILE JSON  repeat independent calls from a file\n  session FILE JSON  call exports on one shared instance\n  replay FILE JSON  verify imports and returns on one instance\n  profile FILE JSON  show instruction counts for a verified replay\n  profile-call FILE FN [ARGS...]  profile a single export\n  report FILE JSON  write a replay as standalone HTML\n  report-call FILE FN [ARGS...]  write a single-call HTML profile"
+const VERSION: str = "0.10.0"
+
+@derive(cli.Command)
+@cli.Command(name: "hearth", about: "Open, check, run and profile WebAssembly modules")
+pub enum Command {
+    @cli.Command(help: "List the sections with their offsets and sizes")
+    Sections {
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+    }
+    @cli.Command(help: "List what the module needs from its host")
+    Imports {
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+    }
+    @cli.Command(help: "List what the module offers, with signatures")
+    Exports {
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+    }
+    @cli.Command(help: "Print the instructions with their byte offsets")
+    Disasm {
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "Only this function, by name or index")
+        function: Option<str>
+    }
+    @cli.Command(help: "Validate every function body")
+    Check {
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+    }
+    @cli.Command(help: "Call an exported function and print its results")
+    Run {
+        @cli.Command(help: "Stop after this many instructions", default: "100000000")
+        steps: u64
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "The exported function")
+        export: str
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+        args: Vec<str>
+    }
+    @cli.Command(help: "Call an exported function and print every step")
+    Trace {
+        @cli.Command(help: "Stop after this many instructions", default: "100000000")
+        steps: u64
+        @cli.Command(help: "First step to print", default: "0")
+        from: u64
+        @cli.Command(help: "How many steps to print", default: "2048")
+        lines: u64
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "The exported function")
+        export: str
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+        args: Vec<str>
+    }
+    @cli.Command(help: "Make the calls listed in a JSON file on one instance")
+    Session {
+        @cli.Command(help: "Stop each call after this many instructions", default: "100000000")
+        steps: u64
+        @cli.Command(help: "Give every call an instance of its own")
+        fresh: bool
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "A JSON array of [export, argument, ...]")
+        calls: str
+    }
+    @cli.Command(help: "Verify a recording of calls, imports and memory")
+    Replay {
+        @cli.Command(help: "Stop after this many instructions", default: "100000000")
+        steps: u64
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "The transcript as JSON")
+        transcript: str
+    }
+    @cli.Command(help: "Count instructions per function for a call or a recording")
+    Profile {
+        @cli.Command(help: "Stop after this many instructions", default: "100000000")
+        steps: u64
+        @cli.Command(help: "Print every function and instruction as JSON")
+        json: bool
+        @cli.Command(value_name: "TRANSCRIPT", help: "Profile this recording instead of a call")
+        replay: Option<str>
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "The exported function")
+        export: Option<str>
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+        args: Vec<str>
+    }
+    @cli.Command(help: "Write a call or a recording as one offline HTML page")
+    Report {
+        @cli.Command(short: "o", value_name: "FILE", help: "Where to write the page (default: standard output)")
+        output: Option<str>
+        @cli.Command(value_name: "TRANSCRIPT", help: "Show this recording instead of a call")
+        replay: Option<str>
+        @cli.Command(positional: true, help: "A .wasm file, or - for standard input")
+        module: str
+        @cli.Command(positional: true, help: "The exported function")
+        export: Option<str>
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Its arguments, decimal or hexadecimal")
+        args: Vec<str>
+    }
 }
 
-fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Issue, std.sys.IoError, std.Malformed } {
-    if args.len() == 1 && args[0] == "--help" { say(usage())?; return 0 }
-    if (args.len() == 3 && args[0] == "report") || (args.len() >= 3 && args[0] == "report-call") {
-        say(offline_report(args)?)?
-        return 0
-    }
-    if args.len() == 3 && (args[0] == "replay" || args[0] == "profile") {
-        let rows = requests(std.sys.Fs.read_text(args[2])?)?
-        let program = link_replay(load(std.sys.Fs.read(args[1])?)?)?
-        if args[0] == "profile" {
-            let profile = profile_replay(program, rows, 4000000)?
-            say(std.json.encode(profile_data(program, profile)?))?
-        } else {
-            say(replay_text(replay(program, rows, 4000000)?))?
-        }
-        return 0
-    }
-    if args.len() == 3 && (args[0] == "cases" || args[0] == "session") {
-        let jobs = requests(std.sys.Fs.read_text(args[2])?)?
-        let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        let answers = if args[0] == "session" { session(program, jobs, 4000000)? }
-            else { collect_cases(program, jobs, 4000000)? }
-        for line in answers { say(line)? }
-        return 0
-    }
-    if args.len() >= 3 && args[0] == "profile-call" {
-        let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        let profile = profile_call(program, args[2], args.slice(3, args.len()), 1000000)?
-        say(std.json.encode(profile_data(program, profile)?))?
-        return 0
-    }
-    if args.len() >= 3 && (args[0] == "run" || args[0] == "trace") {
-        let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-        execute(program, args[2], args.slice(3, args.len()), args[0] == "trace")?
-        return 0
-    }
-    if args.len() == 2 {
-        if args[0] == "sections" { say(directory(std.sys.Fs.read(args[1])?)?)?; return 0 }
-        if args[0] == "check" {
-            let program = prepare(load(std.sys.Fs.read(args[1])?)?)?
-            say("checked ${program.code.len()} functions, ${program.instructions} instructions")?
-            return 0
-        }
-        if args[0] == "disasm" { say(disassemble(load(std.sys.Fs.read(args[1])?)?)?)?; return 0 }
-        if args[0] == "imports" { say(import_text(load(std.sys.Fs.read(args[1])?)?))?; return 0 }
-        if args[0] == "exports" { say(interface_text(load(std.sys.Fs.read(args[1])?)?))?; return 0 }
-    }
-    std.sys.Stdio.eprintln(usage())
-    2
-}
+pub struct Refusal { pub why: str }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        try { launch(std.os.args())? } catch {
-            Issue { at, why } => { std.sys.Stdio.eprintln("hearth: byte $at: $why"); 2u8 },
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("hearth: $path: ${kind.message()}"); 1 },
-            std.Malformed { at } => { std.sys.Stdio.eprintln("hearth: byte $at: invalid UTF-8"); 2 },
-        }
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { launch(std.os.args()) }
+
+fn launch(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse_versioned<Command>("hearth", VERSION, args)? } catch {
+        usage => return cli.report(usage),
+    }
+    try {
+        carry_out(command)?
+        0
+    } catch {
+        Refusal { why } => {
+            std.sys.Stdio.eprintln("hearth: $why")
+            1
+        },
+        std.sys.IoError { path, kind } => {
+            if kind is .BrokenPipe { return 0 }
+            std.sys.Stdio.eprintln("hearth: $path: ${kind.message()}")
+            1
+        },
     }
 }

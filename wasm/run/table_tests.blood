@@ -13,9 +13,9 @@ priv fn tables(payload: [u8]) -> Vec<Vec<u64>> fails { Error, Crash } {
 
 test "active elements fill their table in order" {
     let found = tables([3, 0, 65, 1, 11, 2, 0, 1, 0, 65, 2, 11, 1, 0, 2, 1, 65, 0, 11, 0, 1, 1])?
-    assert found[0] == [NULL, 0, 0] && found[1] == [1]
-    assert tables([2, 0, 65, 0, 11, 1, 1, 4, 65, 0, 11, 3, 208, 112, 11, 210, 0, 11, 210, 1, 11])?[0] == [NULL, 0, 1]
-    assert tables([2, 5, 112, 2, 210, 1, 11, 208, 112, 11, 6, 1, 65, 0, 11, 112, 1, 210, 0, 11])?[1] == [0]
+    assert found[0] == [NULL, 1, 1] && found[1] == [2]
+    assert tables([2, 0, 65, 0, 11, 1, 1, 4, 65, 0, 11, 3, 208, 112, 11, 210, 0, 11, 210, 1, 11])?[0] == [NULL, 1, 2]
+    assert tables([2, 5, 112, 2, 210, 1, 11, 208, 112, 11, 6, 1, 65, 0, 11, 112, 1, 210, 0, 11])?[1] == [1]
 }
 
 test "elements outside their table stop the instance, even when there are none" {
@@ -86,11 +86,18 @@ test "table copies read the old entries and check both ends first" {
     let program = Program.load(with_elements([1, 0, 65, 0, 11, 2, 0, 1]))?
     let vm = program.boot(Budget { work: 4 })?
     vm.copy_table(0, 0, 1, 0, 2)?
-    assert vm.tables[0] == [0, 0, 1]
+    assert vm.tables[0] == [1, 1, 2]
     vm.copy_table(0, 0, 0, 1, 2)?
-    assert vm.tables[0] == [0, 1, 1]
+    assert vm.tables[0] == [1, 2, 2]
     for (at, start, count) in [(1u64, 0u64, 3u64), (2, 0, 2), (0, 4, 0), (1, 0, 2)] {
         assert try { vm.copy_table(0, 0, at, start, count)?; false } catch { Fault.TableBounds | Fault.OutOfWork => true, _ => ? }
-        assert vm.tables[0] == [0, 1, 1]
+        assert vm.tables[0] == [1, 2, 2]
     }
+}
+
+test "a reference local starts as null" {
+    let bytes = module_of([
+        1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 97, 0, 0, 10, 9, 1, 7, 1, 1, 112, 32, 0, 209, 11,
+    ])
+    assert outcome(bytes, [], 10) == "1"
 }

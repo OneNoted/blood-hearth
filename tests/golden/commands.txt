@@ -1,0 +1,179 @@
+$ hearth sections examples/scale.wasm
+offset  payload  size  section
+8  10  12  type
+22  24  3  function
+27  29  25  export
+54  56  27  code
+83  85  33  custom "name"
+$ hearth exports examples/scale.wasm
+func 0 "fahrenheit" (i32) -> (i32) @59
+func 1 "distance" (i32, i32) -> (i32) @73
+$ hearth exports examples/ports.wasm
+func 0 "sample" (i32) -> (i32) imported
+func 1 "square" (i32) -> (i32) @111
+$ hearth imports examples/ports.wasm
+func 0 "device"."read" (i32) -> (i32)
+memory 0 "device"."ram" min=1 max=4
+table 0 "device"."jumps" funcref min=3
+global 0 "device"."clock" mut i64
+$ hearth disasm examples/scale.wasm
+func 0 convert (i32) -> (i32)
+  59  local.get 0
+  61  i32.const 9
+  63  i32.mul
+  64  i32.const 5
+  66  i32.div_s
+  67  i32.const 32
+  69  i32.add
+  70  end
+func 1 distance (i32, i32) -> (i32)
+  73  local.get 1
+  75  call 0
+  77  local.get 0
+  79  call 0
+  81  i32.sub
+  82  end
+$ hearth disasm examples/interchange.wasm gcd
+func 0 gcd (i32, i32) -> (i32)
+  102  local.get 1
+  104  i32.eqz
+  105  if (result i32)
+  107  local.get 0
+  109  else
+  110  local.get 1
+  112  local.get 0
+  114  local.get 1
+  116  i32.rem_u
+  117  call 0
+  119  end
+  120  end
+$ hearth disasm examples/scale.wasm nothing
+hearth: no function with a body is called nothing
+[1]
+$ hearth check examples/interchange.wasm
+checked 6 functions, 121 instructions
+$ hearth check examples/scans.json
+hearth: examples/scans.json: byte 0: not a WebAssembly module
+[1]
+$ hearth check examples/missing.wasm
+hearth: examples/missing.wasm: No such file or directory
+[1]
+$ hearth run examples/scale.wasm fahrenheit -40
+-40
+$ hearth run examples/interchange.wasm count 8 12 0 60
+563 3
+$ hearth run examples/level.wasm measure 3 12 9
+102
+$ hearth run examples/faders.wasm mix 2 30000 -10000
+20000
+$ hearth run examples/scale.wasm fahrenheit
+hearth: expected 1 arguments (i32), got 0
+[1]
+$ hearth run examples/scale.wasm fahrenheit warm
+hearth: expected i32, got "warm"
+[1]
+$ hearth run examples/scale.wasm celsius 1
+hearth: no function is exported as "celsius"
+[1]
+$ hearth run examples/logger.wasm interrupt 5
+hearth: unreachable executed after 36 steps
+  in interrupt @243  unreachable
+[1]
+$ hearth run examples/ports.wasm sample 1
+hearth: the import device.clock has no value
+[1]
+$ hearth run --steps 5 examples/scale.wasm fahrenheit 1
+hearth: the instruction limit is reached after 5 steps
+  in convert @67  i32.const 32
+[1]
+$ hearth trace examples/scale.wasm distance -1 1
+0  distance  @73  local.get 1  []
+1  distance  @75  call 0  [1]
+2  convert  @59  local.get 0  []
+3  convert  @61  i32.const 9  [1]
+4  convert  @63  i32.mul  [1 9]
+5  convert  @64  i32.const 5  [9]
+6  convert  @66  i32.div_s  [9 5]
+7  convert  @67  i32.const 32  [1]
+8  convert  @69  i32.add  [1 32]
+9  convert  @70  end  [33]
+10  distance  @77  local.get 0  [33]
+11  distance  @79  call 0  [33 -1]
+12  convert  @59  local.get 0  []
+13  convert  @61  i32.const 9  [-1]
+14  convert  @63  i32.mul  [-1 9]
+15  convert  @64  i32.const 5  [-9]
+16  convert  @66  i32.div_s  [-9 5]
+17  convert  @67  i32.const 32  [-1]
+18  convert  @69  i32.add  [-1 32]
+19  convert  @70  end  [31]
+20  distance  @81  i32.sub  [33 31]
+21  distance  @82  end  [2]
+2
+$ hearth trace --from 20 --lines 1 examples/scale.wasm distance -1 1
+20  distance  @81  i32.sub  [33 31]
+... 22 steps in all
+2
+$ hearth session examples/logger.wasm examples/logger.json
+{"result":"0","steps":2}
+{"result":"()","steps":17}
+{"result":"()","steps":17}
+{"result":"()","steps":17}
+{"result":"()","steps":17}
+{"result":"7","steps":102}
+{"error":"unreachable executed","at":243,"steps":15}
+{"result":"-7","steps":9}
+{"result":"2","steps":102}
+{"error":"segment out of bounds","at":174,"steps":4}
+{"result":"()","steps":7}
+{"result":"0","steps":2}
+$ hearth session --fresh examples/scale.wasm examples/scale.json
+{"result":"-40","steps":8}
+{"result":"2","steps":22}
+{"error":"0x100000000 does not fit in i32","at":0,"steps":0}
+{"result":"212","steps":8}
+$ hearth session examples/patchbay.wasm examples/patchbay.json
+{"result":"8","steps":2}
+{"result":"-150","steps":8}
+{"result":"()","steps":5}
+{"result":"-289","steps":8}
+{"result":"()","steps":5}
+{"result":"-289","steps":8}
+{"error":"the table entry is null","at":273,"steps":3}
+{"result":"()","steps":5}
+{"error":"the function has another signature","at":273,"steps":3}
+{"result":"()","steps":2}
+{"error":"segment out of bounds","at":256,"steps":4}
+{"result":"-289","steps":8}
+$ hearth session examples/scale.wasm examples/scale.wasm
+hearth: examples/scale.wasm: line 1, column 1: expected a JSON array of arrays of strings
+[1]
+$ hearth replay examples/recorder.wasm examples/recorder.json
+verified 6 calls, 12 imports, 720 instructions
+$ hearth replay examples/interrupt.wasm examples/interrupt.json
+verified 2 calls, 4 imports, 11 instructions
+$ hearth replay examples/recorder.wasm examples/interrupt.json
+hearth: examples/interrupt.json: row 1: expected a call
+[1]
+$ hearth profile examples/interchange.wasm count 8 12 0 60
+2717 steps, depth 6, 99 of 121 instructions visited
+
+       own     total     calls  function
+      1461      2717         1  count (i32, i32, i32, i32) -> (i32, i32)
+       720       720        60  routes (i32, i32, i32) -> (i32)
+       480       480        60  load (i32) -> (i32)
+        36        84         4  gcd (i32, i32) -> (i32)
+        20        56         1  cycle (i32, i32) -> (i32)
+$ hearth profile --replay examples/recorder.json examples/recorder.wasm
+720 steps, depth 1, 123 of 131 instructions visited
+
+       own     total     calls  function
+       720       720         6  scan (i32) -> (i32)
+         0         0         6  device.adc (i32, i32, i32) -> (i32)
+         0         0         3  device.micros () -> (i64)
+         0         0         3  device.publish (i32, i32) -> ()
+$ hearth profile examples/recorder.wasm
+hearth: name an exported function or a transcript with --replay, not both
+[1]
+$ hearth profile --json examples/scale.wasm fahrenheit 100
+{"schema":1,"summary":{"calls":1,"imports":0,"steps":8},"depth":1,"instructions":14,"visited":8,"functions":[{"index":0,"name":"convert","signature":"(i32) -> (i32)","imported":false,"calls":1,"own":8,"total":8,"code":[{"at":59,"op":"local.get 0","hits":1},{"at":61,"op":"i32.const 9","hits":1},{"at":63,"op":"i32.mul","hits":1},{"at":64,"op":"i32.const 5","hits":1},{"at":66,"op":"i32.div_s","hits":1},{"at":67,"op":"i32.const 32","hits":1},{"at":69,"op":"i32.add","hits":1},{"at":70,"op":"end","hits":1}]},{"index":1,"name":"distance","signature":"(i32, i32) -> (i32)","imported":false,"calls":0,"own":0,"total":0,"code":[{"at":73,"op":"local.get 1","hits":0},{"at":75,"op":"call 0","hits":0},{"at":77,"op":"local.get 0","hits":0},{"at":79,"op":"call 0","hits":0},{"at":81,"op":"i32.sub","hits":0},{"at":82,"op":"end","hits":0}]}],"edges":[],"spans":[{"row":1,"index":0,"start":0,"stop":8,"imports":0}]}

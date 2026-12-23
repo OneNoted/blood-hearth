@@ -1,0 +1,63 @@
+namespace hearth
+
+struct Case {
+    args: str
+    expected: str
+}
+
+fn cases(text: str) -> Vec<Case> {
+    let found: Vec<Case> = []
+    for block in text.split("$$ hearth ") {
+        if block.is_empty() { continue }
+        let end = block.find("\n") ?? continue
+        found.push(Case { args: block[..end].clone(), expected: block[end + 1..].clone() })
+    }
+    found
+}
+
+test "every command prints what it printed before" {
+    let text = provide { std.sys.Host } { std.sys.Fs.read_text("tests/golden/commands.txt")? }
+    let all = cases(text)
+    assert all.len() > 30
+    for case in all {
+        provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+            let code = launch(case.args.split(" "))
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            out.push(std.sys.Stdio.Capture.stderr_text()?)
+            if code != 0 { out.push("[$code]\n") }
+            if out != case.expected { assert "$$ hearth ${case.args}\n$out" == case.expected }
+        }
+    }
+}
+
+test "the page in the program is the page in web" {
+    provide { std.sys.Host } {
+        let page = std.sys.Fs.read_text("web/inspect.html")?
+        let sheet = std.sys.Fs.read_text("web/inspect.css")?
+        let script = std.sys.Fs.read_text("web/inspect.js")?
+        let whole = page.replace("@@SHEET@@", "\n$sheet").replace("@@SCRIPT@@", "\n$script")
+        assert "${PAGE_HEAD}@@DATA@@${PAGE_TAIL}" == whole
+    }
+}
+
+test "a report carries the recorded run and nothing that ends the script early" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert launch(["report", "examples/scale.wasm", "distance", "-1", "1"]) == 0
+        let page = std.sys.Stdio.Capture.stdout_text()?
+        let data = page[PAGE_HEAD.len()..page.len() - PAGE_TAIL.len()].clone()
+        assert page.starts_with(PAGE_HEAD) && page.ends_with(PAGE_TAIL) && !data.contains("<")
+        let decoded = std.json.decode<wasm.Inspection>(data)?
+        assert decoded.offsets.len() == 22 && decoded.calls.len() == 3 && decoded.profile.summary.steps == 22
+    }
+}
+
+test "a module can come from standard input and a report go to a file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"\0asm\x01\0\0\0")
+        assert launch(["check", "-"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "checked 0 functions, 0 instructions\n"
+        std.sys.Fs.write("start.wasm", b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x05\x01\x01a\0\0\x0a\x04\x01\x02\0\x0b")?
+        assert launch(["report", "-o", "out.html", "start.wasm", "a"]) == 0
+        assert std.sys.Fs.read_text("out.html")?.starts_with(PAGE_HEAD)
+    }
+}

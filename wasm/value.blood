@@ -8,7 +8,11 @@ pub struct Value {
 
 pub struct BadValue { pub why: str }
 
-pub const NULL: u64 = std.u64.MAX
+pub const NULL: u64 = 0
+
+pub fn reference(function: u32) -> u64 { function.to_u64() + 1 }
+
+pub fn referent(bits: u64) -> Option<u32> { if bits == NULL { .None } else { .Some((bits - 1).to_u32()) } }
 
 pub fn Value.text(v: Value) -> str {
     match v.type_ {
@@ -17,7 +21,7 @@ pub fn Value.text(v: Value) -> str {
         .F32 => "${std.f32.from_bits(v.bits.to_u32())}",
         .F64 => "${std.f64.from_bits(v.bits)}",
         .V128 => "v128",
-        .FuncRef | .ExternRef => if v.bits == NULL { "null" } else { "func ${v.bits}" },
+        .FuncRef | .ExternRef => if referent(v.bits) is .Some(function) { "func $function" } else { "null" },
     }
 }
 

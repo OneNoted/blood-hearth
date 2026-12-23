@@ -58,7 +58,7 @@ pub fn Instance.manage(mut vm: Instance, p: Program, instr: Instr, mut height: u
             vm.tables[i][a] = b
         },
         .RefNull(_) => { result = NULL },
-        .RefFunc(i) => { result = i.to_u64() },
+        .RefFunc(i) => { result = reference(i) },
         .RefIsNull => { result = truth(a == NULL) },
         _ => fail .Unreachable,
     }

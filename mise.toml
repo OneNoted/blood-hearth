@@ -1,11 +1,24 @@
 [tasks.check]
+description = "Type-check every package"
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint"
+description = "Lint the engine and the program"
+run = "blood lint src wasm"
 
 [tasks.test]
+description = "Run every test"
 run = "blood test"
 
 [tasks.build]
-run = "mkdir -p build && blood build -o build/hearth"
+description = "Build the program as build/hearth"
+run = ["mkdir -p build", "blood build -o build/hearth"]
+
+[tasks.embed]
+description = "Copy web/inspect.* into the program"
+run = "web/embed.sh > src/page.blood"
+
+[tasks.oracle]
+description = "Compare Hearth with V8 on random modules (needs Node and wasm-tools)"
+depends = ["build"]
+run = ["node tests/oracle/numeric.mjs tests/golden/numeric.json", "node tests/oracle/differential.mjs"]

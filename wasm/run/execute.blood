@@ -138,10 +138,9 @@ priv fn Instance.jump(mut vm: Instance, j: Jump, base: u64, mut pc: u64, mut hei
 
 priv fn Instance.callee(vm: Instance, p: Program, table: u32, entry: u64, sig: u32) -> u32 fails { Fault } {
     if entry >= vm.tables[table].len() { fail .TableBounds }
-    let bits = vm.tables[table][entry]
-    if bits == NULL { fail .NullReference }
+    let function = referent(vm.tables[table][entry]) ?? fail .NullReference
     let types = p.module.types.view_of()
-    let found = p.module.functions[bits].sig
+    let found = p.module.functions[function].sig
     if found != sig && types[found] != types[sig] { fail .WrongSignature }
-    bits.to_u32()
+    function
 }
