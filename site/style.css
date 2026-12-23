@@ -147,7 +147,7 @@ th, td { padding: 6px 0 6px 14px; border-bottom: 1px solid #e3ebf3; vertical-ali
 #parts { display: flex; gap: 2px; height: 34px; margin-top: 16px }
 #parts i { flex: 1 1 0; min-width: 2px; border-radius: 1px }
 #sections i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px }
-#imports td:first-child { font-weight: 560 }
+#imports td:first-child { font-weight: 560; min-width: 15ch }
 
 .prose { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px 28px; padding: 36px var(--gutter) 72px }
 .prose .wide { grid-column: 1 / -1 }
@@ -193,9 +193,9 @@ footer a { color: #fff }
     .expression #run { font-size: 17px }
     #args input { width: 6ch }
     .transport { gap: 10px }
-    .transport button { padding-inline: 7px; font-size: 14px }
-    .buttons { gap: 5px }
-    #play { min-width: 4em }
+    .transport button { padding-inline: 6px; font-size: 14px }
+    .buttons { gap: 4px }
+    #play { min-width: 3.9em }
     #position { flex: 1; text-align: left }
     .panes { gap: 0 18px; grid-template: "now now" auto "stack locals" 250px "code code" 300px / minmax(0, 1.15fr) minmax(0, 1fr) }
     .now { min-height: 122px; align-content: start }
@@ -203,6 +203,9 @@ footer a { color: #fff }
     #stack li { padding-inline: 9px }
     .line { gap: 10px; grid-template-columns: 5ch minmax(0, 1fr) 5ch }
     pre { font-size: 12.5px; padding-inline: 14px }
+}
+@media (scripting: none) {
+    #call, #timeline, .transport, .panes, .ledger { display: none }
 }
 @media (prefers-reduced-motion: no-preference) {
     #stack .new { animation: land .14s ease-out }

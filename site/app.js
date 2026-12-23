@@ -58,6 +58,7 @@ function paint() {
     run.listing.show(call, at, failed)
     const line = run.listing.line(walk.offsets[at])
     const slider = byId("timeline")
+    slider.style.minHeight = 0
     slider.ariaValueMin = scope?.start ?? 0
     slider.ariaValueMax = (scope?.stop ?? walk.steps) - 1
     slider.ariaValueNow = at

@@ -7,7 +7,7 @@ Hearth now builds with Blood itself.
 - A web page opens a `.wasm` file, runs a function and steps through it forwards and back, with the stack and the locals at each instruction.
 - `f32` and `f64`, conversions that saturate, references, and all table and bulk memory instructions run. SIMD instructions are listed.
 - When a run stops, the message names each open call with its byte and instruction.
-- A function that Hearth cannot run no longer makes it refuse the whole file. `check` names it.
+- A function that Hearth cannot run no longer makes it refuse the whole file. `check` names it, and it accepts modules with imports.
 - `trace` shows signed numbers, floats and references as such, and can start at a later step with `--from`.
 - `trace`, `run`, `session`, `replay` and `profile` take `--steps`, and the limit is 100 million instructions instead of one.
 - `report` has the page inside the program and works from any folder. It shows the results of the run.
