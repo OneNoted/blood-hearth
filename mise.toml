@@ -3,8 +3,8 @@ description = "Type-check every package"
 run = "blood check"
 
 [tasks.lint]
-description = "Lint the engine and the program"
-run = "blood lint src wasm web"
+description = "Lint our own packages"
+run = "blood lint src wasm web examples"
 
 [tasks.test]
 description = "Run every test"
@@ -30,9 +30,8 @@ run = [
 
 [tasks.guest]
 description = "Rebuild examples/chimes.wasm with Blood"
-dir = "examples/chimes"
 env = { BLOOD_CPU = "-mno-simd128" }
-run = "blood build chimes --target wasm32-unknown-unknown --emit cdylib --symbols -o ../chimes.wasm"
+run = "blood build chimes --target wasm32-unknown-unknown --emit cdylib --symbols -o examples/chimes.wasm"
 
 [tasks.oracle]
 description = "Compare Hearth with V8 on random modules (needs Node and wasm-tools)"
